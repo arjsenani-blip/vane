@@ -90,7 +90,7 @@ extension AppServices {
                 }
                 let manifest = try? ExtensionManifest.read(from: extensions.installer.directory(for: ext.id))
                 let warnings = (manifest.map { ExtensionCompatibility.unsupported(in: $0) } ?? []).map { "\($0.permission): \($0.note)" }
-                if CommandLine.arguments.contains("--auto-consent") || consent(name: ext.name, request: request, warnings: warnings) {
+                if CommandLine.arguments.contains("--auto-consent") || consentToExtension(name: ext.name, request: request, warnings: warnings) {
                     try extensions.grant(ExtensionPermissionGrant(request))
                     Toast.show("Added \(ext.name)", in: frontController?.window)
                 } else {
@@ -105,7 +105,7 @@ extension AppServices {
         }
     }
 
-    private func consent(name: String, request: ExtensionPermissionRequest, warnings: [String]) -> Bool {
+    func consentToExtension(name: String, request: ExtensionPermissionRequest, warnings: [String]) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Add “\(name)”?"
         var text = request.summary.isEmpty ? "It asks for no special access." : "It will be able to:\n• " + request.summary.joined(separator: "\n• ")

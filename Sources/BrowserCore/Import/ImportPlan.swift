@@ -3,17 +3,20 @@ import Foundation
 // MARK: - Plan
 
 /// One tab to create from an import. `folderPath` keeps the source folder
-/// nesting (outermost first) so a future folder-aware sidebar can rebuild it;
-/// today the tabs are created flat, in source order, with their own titles.
+/// nesting (outermost first); pinned tabs are rebuilt into nested folders.
+/// `folderKeys` (same length as `folderPath` when known) are the source's folder
+/// ids, so two sibling folders with the same name stay separate.
 public struct PlannedTab: Sendable, Equatable, Hashable {
     public var title: String
     public var url: URL
     public var folderPath: [String]
+    public var folderKeys: [String]
 
-    public init(title: String, url: URL, folderPath: [String] = []) {
+    public init(title: String, url: URL, folderPath: [String] = [], folderKeys: [String] = []) {
         self.title = title
         self.url = url
         self.folderPath = folderPath
+        self.folderKeys = folderKeys
     }
 }
 
@@ -27,8 +30,10 @@ public struct PlannedSpace: Sendable, Equatable {
     public var today: [PlannedTab]
     /// The source browser's profile directory (Arc: "Default", "Profile 1", …), if known.
     public var sourceProfile: String?
-    /// Arc space emoji, if any. Informational.
+    /// Arc space emoji (or an SF Symbol name), shown on the space's chip.
     public var icon: String?
+    /// The source's full gradient, when it has one; otherwise derived from `hue`.
+    public var theme: SpaceTheme?
 
     public init(
         name: String,
@@ -37,7 +42,8 @@ public struct PlannedSpace: Sendable, Equatable {
         pinned: [PlannedTab] = [],
         today: [PlannedTab] = [],
         sourceProfile: String? = nil,
-        icon: String? = nil
+        icon: String? = nil,
+        theme: SpaceTheme? = nil
     ) {
         self.name = name
         self.hue = hue
@@ -46,6 +52,7 @@ public struct PlannedSpace: Sendable, Equatable {
         self.today = today
         self.sourceProfile = sourceProfile
         self.icon = icon
+        self.theme = theme
     }
 }
 

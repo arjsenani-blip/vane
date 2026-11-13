@@ -501,3 +501,92 @@ enum ImportFixtures {
         #expect(store.spaces.count == 1 && store.profiles.count == 1)
     }
 }
+
+// MARK: - Full Arc fidelity
+
+@Suite @MainActor struct ArcFidelityTests {
+    let arcPlan = try! ArcImporter(options: .init(includeUnpinned: true)).parse(Data(ImportFixtures.arcSidebar.utf8))
+
+    @Test func planCarriesThemeIconAndFolderKeys() throws {
+        let personal = arcPlan.spaces[0]
+        #expect(personal.icon == "🏠")
+        let theme = try #require(personal.theme)
+        #expect(theme.top.b > theme.top.r)                  // blue single colour, lighter on top
+        #expect(theme.top.luminance > theme.bottom.luminance)
+        let work = try #require(arcPlan.spaces[1].theme)
+        #expect(work.top == ThemeColor(r: 0.5, g: 0.5, b: 0.5))
+        #expect(work.bottom == ThemeColor(r: 0.95, g: 0.25, b: 0.2))
+        let lobsters = try #require(personal.pinned.first { $0.title == "Lobsters" })
+        #expect(lobsters.folderPath == ["Reading", "Tech"])
+        #expect(lobsters.folderKeys == ["P-FOLDER", "P-SUB"])
+        #expect(arcPlan.spaces[2].theme == nil)
+    }
+
+    @Test func rebuildsNestedFoldersInOrder() throws {
+        let store = BrowserStore()
+        let summary = store.apply(arcPlan, profiles: .shared)
+        #expect(summary.foldersAdded == 2)
+        let personal = store.spaces[0]
+        func title(_ e: PinnedEntry) -> String {
+            switch e { case .tab(let id): store.tabs[id]?.title ?? "?"; case .folder(let f): "[\(f.name)]" }
+        }
+        #expect(personal.pinnedEntries.map(title) == ["My GitHub", "[Reading]", "Swift", "Swift.org"])
+        let reading = try #require(personal.folders.first { $0.name == "Reading" })
+        #expect(personal.entries(in: reading.id).map(title) == ["news.ycombinator.com", "[Tech]"])
+        let tech = try #require(personal.folders.first { $0.name == "Tech" })
+        #expect(tech.parentID == reading.id)
+        #expect(personal.entries(in: tech.id).map(title) == ["Lobsters"])
+        #expect(!reading.isExpanded)
+        // Folder tabs are still pinned tabs.
+        #expect(personal.pinned.count == 5)
+    }
+
+    @Test func appliesThemeAndEmoji() {
+        let store = BrowserStore()
+        store.apply(arcPlan, profiles: .shared)
+        #expect(store.spaces[0].icon == "🏠")
+        #expect(store.spaces[0].theme == arcPlan.spaces[0].theme)
+        #expect(store.spaces[1].theme == arcPlan.spaces[1].theme)
+        #expect(store.spaces[2].theme == nil)
+    }
+
+    @Test func perSourceProfileSharesArcProfiles() throws {
+        let store = BrowserStore()
+        let defaultProfile = store.currentSpace.profileID
+        let summary = store.apply(arcPlan, profiles: .perSourceProfile)
+        // Personal + "Space 3" are Arc's Default profile; Work is Profile 1.
+        #expect(summary.profileIDsBySource["Default"] == defaultProfile)
+        let p1 = try #require(summary.profileIDsBySource["Profile 1"])
+        #expect(p1 != defaultProfile)
+        #expect(store.spaces.map(\.profileID) == [defaultProfile, p1, defaultProfile])
+        #expect(store.profiles.count == 2)
+    }
+
+    @Test func perSourceProfileWithoutReuseCreatesOnePerArcProfile() {
+        let store = BrowserStore()
+        store.openTab(URL(string: "https://github.com"))
+        let summary = store.apply(arcPlan, profiles: .perSourceProfile)
+        #expect(summary.profileIDsBySource.count == 2)
+        #expect(store.profiles.count == 3)
+        #expect(store.spaces[1].profileID == store.spaces[3].profileID)   // Personal and Space 3
+    }
+
+    @Test func deepFoldersFoldIntoDeepestAllowed() throws {
+        let store = BrowserStore()
+        let tab = PlannedTab(title: "Deep", url: URL(string: "https://deep.example.com")!, folderPath: ["1", "2", "3", "4", "5", "6"])
+        store.apply(ImportPlan(spaces: [PlannedSpace(name: "D", hue: 0.3, pinned: [tab])]), profiles: .shared)
+        let space = store.spaces[0]
+        #expect(space.folders.count == Space.maxFolderDepth)
+        let leaf = try #require(space.folders.first { $0.name == "4" })
+        #expect(space.depth(of: leaf.id) == Space.maxFolderDepth - 1)
+        #expect(leaf.tabs.count == 1)
+    }
+
+    @Test func sameNamedSiblingFoldersStaySeparate() {
+        let store = BrowserStore()
+        let a = PlannedTab(title: "A", url: URL(string: "https://a.example.com")!, folderPath: ["Docs"], folderKeys: ["F1"])
+        let b = PlannedTab(title: "B", url: URL(string: "https://b.example.com")!, folderPath: ["Docs"], folderKeys: ["F2"])
+        store.apply(ImportPlan(spaces: [PlannedSpace(name: "S", hue: 0.3, pinned: [a, b])]), profiles: .shared)
+        #expect(store.spaces[0].folders.count == 2)
+    }
+}

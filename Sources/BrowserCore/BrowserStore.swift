@@ -166,6 +166,24 @@ public final class BrowserStore {
         return space
     }
 
+    /// Adds a browsing identity (its own cookies and storage) without a space.
+    @discardableResult
+    public func addProfile(name: String) -> UUID {
+        let profile = Profile(name: name)
+        profiles.append(profile)
+        return profile.id
+    }
+
+    /// Adds a space on an existing profile (e.g. several imported spaces that
+    /// shared one Arc profile).
+    @discardableResult
+    public func addSpace(name: String, accentHue: Double, profileID: UUID) -> Space {
+        var space = Space(name: name, accentHue: accentHue, profileID: profiles.contains { $0.id == profileID } ? profileID : currentSpace.profileID)
+        if let interval = spaces.first?.archiveAfter { space.archiveAfter = interval }
+        spaces.append(space)
+        return space
+    }
+
     public func renameSpace(_ id: UUID, name: String, accentHue: Double? = nil) {
         mutateSpace(id) { space in
             space.name = name
@@ -465,7 +483,7 @@ public final class BrowserStore {
                                archive: archive.filter { !ephemeralSpaces.contains($0.spaceID) }, currentSpaceID: current)
     }
 
-    private func mutateSpace(_ id: UUID, _ change: (inout Space) -> Void) {
+    func mutateSpace(_ id: UUID, _ change: (inout Space) -> Void) {
         guard let i = spaces.firstIndex(where: { $0.id == id }) else { return }
         change(&spaces[i])
     }

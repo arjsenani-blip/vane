@@ -1521,7 +1521,7 @@ final class SpaceChip: NSView {
         let t = page.theme
         gradient.colors = [t.top, t.bottom].map { NSColor(srgbRed: $0.r, green: $0.g, blue: $0.b, alpha: 1).cgColor }
         let light = t.top.mixed(with: t.bottom, 0.5).luminance > 0.4
-        icon.image = NSImage(systemSymbolName: page.icon, accessibilityDescription: nil)
+        icon.image = NSImage.spaceIcon(page.icon, pointSize: 12)
         icon.contentTintColor = light ? NSColor.black.withAlphaComponent(0.7) : NSColor.white.withAlphaComponent(0.9)
         isOn = on
         updateRing()
@@ -1719,5 +1719,24 @@ final class SplitSegmentView: NSView {
                 self.icon.image = image
             }
         }
+    }
+}
+
+public extension NSImage {
+    /// A space's icon: an SF Symbol name, or an emoji (Arc spaces often use
+    /// one) drawn as a full-colour image of the same optical size.
+    static func spaceIcon(_ name: String, pointSize: CGFloat) -> NSImage? {
+        if let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil) { return symbol }
+        guard !name.isEmpty else { return nil }
+        let font = NSFont.systemFont(ofSize: pointSize)
+        let text = NSAttributedString(string: name, attributes: [.font: font])
+        let size = text.size()
+        let image = NSImage(size: NSSize(width: ceil(size.width), height: ceil(size.height)), flipped: false) { rect in
+            text.draw(in: rect)
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = name
+        return image
     }
 }

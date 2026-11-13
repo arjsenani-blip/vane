@@ -71,6 +71,12 @@ public struct ImportedPassword: Sendable, Hashable, CustomStringConvertible {
     /// 1-based line number of the record's first line in the source file (header = 1).
     public var line: Int
 
+    public init(title: String, url: String, host: String, username: String, password: String,
+                notes: String? = nil, otpAuth: String? = nil, line: Int = 0) {
+        self.title = title; self.url = url; self.host = host; self.username = username
+        self.password = password; self.notes = notes; self.otpAuth = otpAuth; self.line = line
+    }
+
     public var description: String { "ImportedPassword(line: \(line), host: \(host))" }
 
     public var credential: Credential {
