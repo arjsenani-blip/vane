@@ -394,6 +394,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// here means the next swipe or ⌥⌘[ / ] never builds one mid-animation.
     private func warmNeighbourSpaces() {
         warmWork?.cancel()
+        // On battery, two extra live pages per switch cost more than the 30–60 ms they save.
+        guard !PowerMonitor.shared.saveEnergy else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             let visible = self.visibleSpaces

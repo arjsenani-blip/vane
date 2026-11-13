@@ -81,6 +81,8 @@ final class AppServices {
         wireExtensions()
         await extensions.loadInstalled()
         runtime.startHibernation()
+        PowerMonitor.shared.onChange = { [weak self] save in self?.runtime.onBattery = save }
+        PowerMonitor.shared.start()
         store.runArchive()
         Task { try? await engine.refreshHistoryCache() }
         // Battery: nothing polls. The session saves a few seconds after it

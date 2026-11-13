@@ -361,7 +361,7 @@ final class ProgressLine: NSView {
 
     private func updateShimmer(_ on: Bool) {
         let running = shimmer.animation(forKey: "sweep") != nil
-        if on && !running && !Tokens.Motion.reduceMotion {
+        if on && !running && !Tokens.Motion.reduceMotion && !Tokens.Motion.saveEnergy {
             let a = CABasicAnimation(keyPath: "transform.translation.x")
             a.fromValue = -160
             a.toValue = 2000

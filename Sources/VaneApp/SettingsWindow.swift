@@ -52,6 +52,17 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { model?.resync() }
 
+    /// Tear the SwiftUI tree down on close. The window isn't released when
+    /// closed, so without this the Downloads/Extensions panes' once-a-second
+    /// refresh loops kept running (and re-rendering) for the rest of the session.
+    func windowWillClose(_ notification: Notification) {
+        window?.delegate = nil
+        window?.setFrameAutosaveName("")   // frees the name for the next window (the frame is already saved)
+        window?.contentView = nil
+        window = nil
+        model = nil
+    }
+
     // MARK: Debug snapshot
 
     /// `Vane --settings-snapshot out.png [--settings-pane spaces|all] [--dark]`

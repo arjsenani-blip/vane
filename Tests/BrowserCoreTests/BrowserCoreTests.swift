@@ -181,6 +181,18 @@ import Testing
         #expect(critical.first == t10.id) // least recently used first
     }
 
+    @Test func batteryPolicySleepsSoonerAndKeepsFewerLive() {
+        let t15 = tab(15), t5 = tab(5)
+        let battery = HibernationPolicy.balanced.onBattery()
+        #expect(HibernationPolicy.balanced.tabsToSleep([t15], foreground: [], pressure: .normal, now: now).isEmpty)
+        #expect(battery.tabsToSleep([t15, t5], foreground: [], pressure: .normal, now: now) == [t15.id])
+        let six = (0..<6).map { tab(Double($0)) }
+        #expect(battery.tabsToSleep(six, foreground: [], pressure: .normal, now: now).count == 2)
+        // A shorter user setting is kept, never lengthened.
+        var short = HibernationPolicy.balanced; short.idleTimeout = 2 * 60
+        #expect(short.onBattery().idleTimeout == 2 * 60)
+    }
+
     @Test func capsLiveBackgroundTabs() {
         var policy = HibernationPolicy.balanced
         policy.maxLiveBackgroundTabs = 3

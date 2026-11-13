@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             DebugSnapshot.runIfRequested(services: services)
             SettingsWindow.runDebugSnapshotIfRequested(services: services)
             services.runImportDebugIfRequested()
+            EnergyBench.runIfRequested(services: services)
         }
     }
 

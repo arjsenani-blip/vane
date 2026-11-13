@@ -37,6 +37,9 @@ public enum Tokens {
         /// Space paging spring response: quick and snappy, still critically damped.
         public static let pageResponse: Double = 0.24
         public static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        /// Set by the app while on battery or in Low Power Mode. Purely decorative
+        /// looping animations (the loading shimmer) skip themselves.
+        @MainActor public static var saveEnergy = false
         public static func duration(_ d: TimeInterval) -> TimeInterval { reduceMotion ? reduced : d }
     }
 

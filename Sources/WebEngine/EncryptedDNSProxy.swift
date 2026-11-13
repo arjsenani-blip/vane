@@ -659,7 +659,9 @@ final class ProxySession: @unchecked Sendable {
     private func startIdleTimer() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         let interval = min(ProxyEngine.idleTimeout / 4, 30)
-        timer.schedule(deadline: .now() + interval, repeating: interval)
+        // Generous leeway: an idle check can run seconds late, and the slack lets
+        // macOS fire every open connection's check in one CPU wake-up.
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(10))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             if Date().timeIntervalSince(self.lastActivity) > ProxyEngine.idleTimeout { self.close() }
