@@ -513,6 +513,7 @@ public final class SidebarViewController: NSViewController {
     /// event: no layout, no snapshots, no table reloads.
     private func trackSwipe(_ event: NSEvent) -> Bool {
         guard state.pages.count > 1, !swiping else { return false }
+        if !SwipeHostView.isSwipeStart(event) { return wheelSwipe(event) }
         let index = displayedIndex, count = state.pages.count
         let w = pageWidth
         strip.layer?.removeAnimation(forKey: "page")
@@ -556,6 +557,30 @@ public final class SidebarViewController: NSViewController {
                 }
             }
         }
+        return true
+    }
+
+    private var wheelAccum: CGFloat = 0
+    private var wheelLast: CFTimeInterval = 0
+    private var wheelSwitchedAt: CFTimeInterval = 0
+
+    /// Mice have no swipe gesture: a horizontal wheel switches one space per
+    /// flick. Smooth-scrolling wheels send many small deltas, so they add up
+    /// to a threshold; one spin of the wheel moves one space, not several.
+    private func wheelSwipe(_ event: NSEvent) -> Bool {
+        let now = CACurrentMediaTime()
+        if now - wheelLast > 0.3 { wheelAccum = 0 }
+        wheelLast = now
+        let dx = event.scrollingDeltaX
+        if (dx > 0) != (wheelAccum > 0) && wheelAccum != 0 { wheelAccum = 0 }
+        wheelAccum += event.hasPreciseScrollingDeltas ? dx : (dx > 0 ? 24 : -24)   // a notch is a full step
+        guard abs(wheelAccum) >= 24, now - wheelSwitchedAt > 0.35 else { return true }
+        // Scrolling "right" (content moves left, dx < 0) goes to the next space.
+        let target = state.currentIndex + (wheelAccum < 0 ? 1 : -1)
+        wheelAccum = 0
+        guard target >= 0, target < state.pages.count else { return true }
+        wheelSwitchedAt = now
+        delegate?.sidebarSwitchSpace(target)
         return true
     }
 
@@ -886,7 +911,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     // Swipes that start over the empty part of a page.
     override func scrollWheel(with event: NSEvent) {
-        if SwipeHostView.isSwipeStart(event), onSwipeBegan?(event) == true { return }
+        if SwipeHostView.claims(event), onSwipeBegan?(event) == true { return }
         super.scrollWheel(with: event)
     }
 
@@ -1539,8 +1564,18 @@ final class SpaceChip: NSView {
 final class SwipeHostView: NSView {
     var onSwipeBegan: ((NSEvent) -> Bool)?
     override func scrollWheel(with event: NSEvent) {
-        if SwipeHostView.isSwipeStart(event), onSwipeBegan?(event) == true { return }
+        if SwipeHostView.claims(event), onSwipeBegan?(event) == true { return }
         super.scrollWheel(with: event)
+    }
+
+    /// A trackpad swipe start, or a sideways tick from a mouse's horizontal
+    /// wheel (or Shift + wheel), which arrives with no gesture phase.
+    static func claims(_ e: NSEvent) -> Bool { isSwipeStart(e) || isWheelSideways(e) }
+
+    static func isWheelSideways(_ e: NSEvent) -> Bool {
+        e.phase == [] && e.momentumPhase == []
+            && e.scrollingDeltaX != 0
+            && abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) * 1.5
     }
 
     static func isSwipeStart(_ e: NSEvent) -> Bool {
@@ -1554,7 +1589,7 @@ final class SwipeHostView: NSView {
 final class SwipeAwareScrollView: NSScrollView {
     var onSwipeBegan: ((NSEvent) -> Bool)?
     override func scrollWheel(with event: NSEvent) {
-        if SwipeHostView.isSwipeStart(event), onSwipeBegan?(event) == true { return }
+        if SwipeHostView.claims(event), onSwipeBegan?(event) == true { return }
         super.scrollWheel(with: event)
     }
 }
