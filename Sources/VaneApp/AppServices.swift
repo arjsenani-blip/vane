@@ -59,6 +59,10 @@ final class AppServices {
     }
 
     func start() async {
+        // Saving must be live before anything below awaits: an extension or the DoH proxy
+        // that never finishes loading used to leave autosave off for the whole run, so
+        // nothing was written until a clean quit.
+        observeForSave()
         runtime.policy = blocking
         privacy.passkeysAvailable = PasskeyAuthorization.isEntitlementLikelyPresent
         blocking.onRulesChanged = { [weak self] in self?.runtime.reloadRules() }
@@ -86,9 +90,8 @@ final class AppServices {
         store.runArchive()
         Task { try? await engine.refreshHistoryCache() }
         // Battery: nothing polls. The session saves a few seconds after it
-        // actually changes; archiving runs every 10 minutes with generous
-        // tolerance so macOS can coalesce the wake-up with other work.
-        observeForSave()
+        // actually changes (observeForSave, at the top); archiving runs every 10 minutes
+        // with generous tolerance so macOS can coalesce the wake-up with other work.
         saveTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.store.runArchive() }
         }
