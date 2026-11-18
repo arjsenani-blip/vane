@@ -468,6 +468,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
            let responder = window?.firstResponder as? NSView, panes.cards.contains(where: { responder.isDescendant(of: $0) }) {
             window?.makeFirstResponder(view)
         }
+        focusPageIfNothingFocused()
+    }
+
+    /// Give the shown page keyboard focus when nothing else has it. Switching tabs,
+    /// closing the palette or the find bar otherwise leaves the window itself as first
+    /// responder (or the sidebar list), so ⌘C / ⌘V / ⌘A silently go nowhere until the page is clicked.
+    func focusPageIfNothingFocused() {
+        guard let window, let id = shownTab, readerFor != id,
+              let view = runtime.existingTab(id)?.webView, view.window === window else { return }
+        let responder = window.firstResponder
+        let idle = responder == nil || responder === window || responder === window.contentView
+            || ((responder as? NSView).map { $0.window !== window } ?? false)
+            // A click on a sidebar tab row leaves the list focused; the page should get the keys.
+            || ((responder as? NSTableView).map { $0.isDescendant(of: sidebar.view) } ?? false)
+        if idle { window.makeFirstResponder(view) }
     }
 
     private func arrangePanes(_ tabs: [TabID], sizes: [Double], vertical: Bool, focus: Int) {
@@ -548,6 +563,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         palette.onClose = { [weak self] in
             self?.focusCard.setEmptyStateHidden(false)
             self?.pendingSplitWith = nil
+            self?.focusPageIfNothingFocused()
         }
         palette.show(in: window, over: card, dataSource: source, initialText: initial, hue: windowSpace.accentHue)
     }
@@ -818,6 +834,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func closeFind() {
         findBar?.removeFromSuperview()
         findBar = nil
+        focusPageIfNothingFocused()
     }
 
     // MARK: Window
