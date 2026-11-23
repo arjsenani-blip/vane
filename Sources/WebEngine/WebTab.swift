@@ -322,7 +322,10 @@ extension WebTab: WKNavigationDelegate {
         failedURL = nil
         setFormDirty(false)   // a new page has no typing yet
         committedSinceWake = committedSinceWake ?? Date()
-        if let host = webView.url?.host() { injectCosmetics(host: host) }
+        if let host = webView.url?.host() {
+            injectCosmetics(host: host)
+            webView.pageZoom = SiteSettingsStore.shared[host].zoom ?? 1   // per-site zoom
+        }
         if let url = webView.url { delegate?.webTab(self, didCommit: url, title: webView.title, typed: pendingTyped) }
         pendingTyped = false
     }
@@ -385,6 +388,32 @@ extension WebTab: WKUIDelegate {
         let response = await alert.beginSheetModal(for: window)
         if alert.suppressionButton?.state == .on { dialogsSuppressed = true }
         return response
+    }
+
+    /// Camera/mic: a remembered answer for the site is used as is; otherwise ask once
+    /// on the tab's window, remembering the answer unless the user unticks it.
+    public func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+        let host = origin.host
+        var site = SiteSettingsStore.shared[host]
+        let wantsCamera = type != .microphone, wantsMic = type != .camera
+        let saved = [wantsCamera ? site.camera : nil, wantsMic ? site.microphone : nil].compactMap { $0 }
+        if saved.count == [wantsCamera, wantsMic].filter({ $0 }).count { return saved.allSatisfy { $0 } ? .grant : .deny }
+        guard let window = webView.window, window.attachedSheet == nil else { return .deny }
+        let what = wantsCamera && wantsMic ? "camera and microphone" : (wantsCamera ? "camera" : "microphone")
+        let alert = NSAlert()
+        alert.messageText = "Allow \(host.isEmpty ? "this page" : host) to use your \(what)?"
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Don't Allow")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Remember for this site"
+        alert.suppressionButton?.state = .on
+        let allow = await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+        if alert.suppressionButton?.state == .on {
+            if wantsCamera { site.camera = allow }
+            if wantsMic { site.microphone = allow }
+            SiteSettingsStore.shared[host] = site
+        }
+        return allow ? .grant : .deny
     }
 
     public func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {

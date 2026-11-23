@@ -650,6 +650,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         Toast.show("Copied link", in: window)
     }
 
+    /// Copies the page link with tracking parameters (utm_*, fbclid…) removed.
+    func copyCleanURL() {
+        guard let url = store.selectedTab.flatMap({ runtime.tab($0.id)?.url ?? $0.url }) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString((app.blocking.strippedURL(url) ?? url).absoluteString, forType: .string)
+        Toast.show("Copied clean link", in: window)
+    }
+
+    func moveTabToNextSpace() {
+        guard let id = store.selectedTab?.id, visibleSpaces.count > 1,
+              let i = visibleSpaces.firstIndex(where: { $0.id == store.space(containing: id)?.id }) else { return }
+        let target = visibleSpaces[(i + 1) % visibleSpaces.count]
+        app.move(id, toSpace: target.id)
+        Toast.show("Moved to \(target.name)", in: window)
+    }
+
+    /// The shield popover for the current site, from the address pill (or the window top when it's hidden).
+    func showSiteSettings() {
+        guard let tab = store.selectedTab.flatMap({ runtime.tab($0.id) }), let host = tab.url?.host(), let window else { return }
+        let pillVisible = !tabsOnTop && !sidebarHidden
+        let anchor = pillVisible ? sidebar.addressPill : (window.contentView ?? sidebar.addressPill)
+        SiteSettingsPanel.show(host: host, from: anchor, edge: pillVisible ? .maxY : .minY) { [weak self] reload in
+            guard let self else { return }
+            let exempt = SiteSettingsStore.shared.fingerprintExempt
+            if self.app.privacy.fingerprintExempt != exempt { self.app.privacy.fingerprintExempt = exempt; self.app.applyPrivacy() }
+            tab.webView?.pageZoom = SiteSettingsStore.shared[host].zoom ?? 1
+            if reload { tab.reload() }
+        }
+    }
+
     /// Hidden with ⌘S or the button by the traffic lights: the page goes edge to edge, the
     /// lights hide, and the left edge peeks the sidebar in over the page.
     private(set) var sidebarHidden = false
@@ -862,6 +892,7 @@ extension BrowserWindowController: SidebarDelegate {
     func sidebarOpenInSplit(_ id: TabID) { openInSplit(id) }
 
     func sidebarOpenDownloads(from view: NSView) { toggleDownloads(from: view) }
+    func sidebarSiteSettings() { showSiteSettings() }
 
     func sidebarTabDragBegan(_ id: TabID) { panes.beginTabDrop() }
 

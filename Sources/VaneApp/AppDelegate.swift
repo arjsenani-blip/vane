@@ -124,8 +124,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func reload() { front?.sidebarReload() }
     @objc func zoomIn() { if front?.readerZoom(2) != true { zoom(by: 1.1) } }
     @objc func zoomOut() { if front?.readerZoom(-2) != true { zoom(by: 1 / 1.1) } }
-    @objc func zoomReset() { if front?.readerZoom(nil) != true { currentWebView?.pageZoom = 1 } }
-    private func zoom(by f: CGFloat) { if let w = currentWebView { w.pageZoom = min(3, max(0.3, w.pageZoom * f)) } }
+    @objc func zoomReset() { if front?.readerZoom(nil) != true, let w = currentWebView { setZoom(1, on: w) } }
+    private func zoom(by f: CGFloat) { if let w = currentWebView { setZoom(min(3, max(0.3, w.pageZoom * f)), on: w) } }
+    /// Zoom is remembered per site and restored when a page from it loads.
+    private func setZoom(_ z: CGFloat, on w: WKWebViewRef) {
+        w.pageZoom = z
+        guard let host = w.url?.host() else { return }
+        SiteSettingsStore.shared[host].zoom = abs(z - 1) < 0.01 ? nil : Double(z)
+    }
     private var currentWebView: WKWebViewRef? {
         guard let c = front, let id = c.store.selectedTab?.id else { return nil }
         return c.runtime.tab(id)?.webView

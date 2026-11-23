@@ -85,6 +85,7 @@ final class AppServices {
         }
         // VANE_NO_BLOCK=1: benchmarking only (load times without content blocking).
         if ProcessInfo.processInfo.environment["VANE_NO_BLOCK"] == "1" { privacy.blockContent = false }
+        privacy.fingerprintExempt = SiteSettingsStore.shared.fingerprintExempt
         runtime.settings = privacy
         runtime.delegate = self
         runtime.extensionHost = extensions

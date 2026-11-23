@@ -158,6 +158,8 @@ public protocol SidebarDelegate: AnyObject {
     func sidebarToggleSidebar()
     /// The toolbar downloads button (left of Back).
     func sidebarOpenDownloads(from view: NSView)
+    /// The shield in the address pill: per-site settings.
+    func sidebarSiteSettings()
 }
 
 /// The vertical sidebar: fixed navigation and address pill on top, a strip of
@@ -179,6 +181,8 @@ public final class SidebarViewController: NSViewController {
         didSet { sidebarButton.toolTip = isPeek ? "Keep Sidebar Open (⌘S)" : "Hide Sidebar (⌘S)" }
     }
     private let urlPill = URLPill()
+    /// Anchor for popovers that belong to the address (site settings).
+    public var addressPill: NSView { urlPill }
     private let pager = PagerClipView()
     private let strip = NSView()
     private var pages: [SpacePageView] = []
@@ -211,6 +215,7 @@ public final class SidebarViewController: NSViewController {
         sidebarButton.target = self; sidebarButton.action = #selector(toggleSidebarClicked)
         sidebarButton.setAccessibilityLabel("Hide or show the sidebar")
         urlPill.onClick = { [weak self] in self?.delegate?.sidebarOpenPalette() }
+        urlPill.onShieldClick = { [weak self] in self?.delegate?.sidebarSiteSettings() }
 
         pager.wantsLayer = true
         pager.layer?.masksToBounds = true
@@ -1368,6 +1373,7 @@ final class DividerCell: NSTableCellView {
 /// trailing edge. Clicking the address opens the palette.
 final class URLPill: NSView {
     var onClick: (() -> Void)?
+    var onShieldClick: (() -> Void)?
     private let shield = NSImageView()
     private let host = NSTextField(labelWithString: "")
     private let accessories = NSStackView()
@@ -1436,6 +1442,7 @@ final class URLPill: NSView {
         // Clicks on an extension button go to the button, not the palette.
         let p = convert(event.locationInWindow, from: nil)
         if accessories.frame.contains(p), !accessories.arrangedSubviews.isEmpty { return }
+        if shield.frame.insetBy(dx: -6, dy: -8).contains(p), !host.stringValue.isEmpty, lastUpdate?.0.isEmpty == false { onShieldClick?(); return }
         onClick?()
     }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }

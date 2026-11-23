@@ -25,6 +25,10 @@ final class PaletteSource: PaletteDataSource {
         PaletteCommand(id: "pin", title: "Pin or Unpin Tab", aliases: ["keep"], shortcut: "⇧⌘P", icon: "pin"),
         PaletteCommand(id: "favorite", title: "Add to Favorites", aliases: ["bookmark", "star"], shortcut: "⌘D", icon: "star"),
         PaletteCommand(id: "copyURL", title: "Copy Link", aliases: ["url", "share"], shortcut: "⇧⌘C", icon: "link"),
+        PaletteCommand(id: "copyCleanURL", title: "Copy Clean Link", aliases: ["strip tracking", "utm", "share"], icon: "link.badge.plus"),
+        PaletteCommand(id: "siteSettings", title: "Site Settings…", aliases: ["permissions", "camera", "microphone", "fingerprint", "zoom", "shield"], icon: "shield.lefthalf.filled"),
+        PaletteCommand(id: "moveSpace", title: "Move Tab to Next Space", aliases: ["send to space"], icon: "arrow.right.square"),
+        PaletteCommand(id: "print", title: "Print…", aliases: ["pdf", "export"], shortcut: "⌘P", icon: "printer"),
         PaletteCommand(id: "find", title: "Find on Page", aliases: ["search page"], shortcut: "⌘F", icon: "text.magnifyingglass"),
         PaletteCommand(id: "library", title: "Downloads and Media", aliases: ["downloads", "files", "library", "images"], shortcut: "⌥⌘J", icon: "tray.and.arrow.down"),
         PaletteCommand(id: "playPause", title: "Play or Pause Media", aliases: ["music", "video", "pause", "resume"], icon: "playpause"),
@@ -187,6 +191,10 @@ final class PaletteSource: PaletteDataSource {
             case "favorite": c.toggleFavorite()
             case "copyURL": c.copyURL()
             case "find": c.showFind()
+            case "copyCleanURL": c.copyCleanURL()
+            case "siteSettings": c.showSiteSettings()
+            case "moveSpace": c.moveTabToNextSpace()
+            case "print": d?.printPage()
             case "sidebar": c.toggleSidebar()
             case "addSplit": c.addSplitView()
             case "removeSplit": c.removeFromSplit()

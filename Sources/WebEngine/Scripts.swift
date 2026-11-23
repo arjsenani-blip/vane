@@ -26,10 +26,14 @@ public enum Worlds {
 /// Fingerprinting defenses. These must run in the page world to take effect,
 /// so they are detectable; noise is tiny and stable per site and session.
 enum Farbling {
-    static func source(seed: UInt32) -> String {
-        """
+    static func source(seed: UInt32, exempt: Set<String> = []) -> String {
+        let exemptJSON = String(data: (try? JSONEncoder().encode(exempt.sorted())) ?? Data(), encoding: .utf8) ?? "[]"
+        return """
         (() => {
           'use strict';
+          // Sites the user switched protection off for (matched on the top page's host).
+          const topHost = (location.ancestorOrigins && location.ancestorOrigins.length) ? new URL(location.ancestorOrigins[location.ancestorOrigins.length - 1]).hostname : location.hostname;
+          if (\(exemptJSON).some(h => topHost === h || topHost.endsWith('.' + h))) return;
           const seed = \(seed) ^ [...location.hostname.split('.').slice(-2).join('.')].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
           let s = seed >>> 0;
           const rand = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
