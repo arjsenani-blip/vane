@@ -1151,7 +1151,14 @@ final class TabCell: NSTableCellView {
         alphaValue = row.sleeping && !selected ? 0.6 : 1
         audio.isHidden = !row.playing
         toolTip = row.sleeping ? "\(row.title) — sleeping" : row.title
-        setAccessibilityLabel(row.title)
+        setAccessibilityLabel([row.title, row.playing ? "playing audio" : nil, row.sleeping ? "sleeping" : nil].compactMap { $0 }.joined(separator: ", "))
+        setAccessibilitySelected(selected)
+        // VoiceOver can't reach the hover-only close button; offer it as an action on the row.
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: isSplitRow ? "Separate Split View" : "Close Tab") { [weak self] in
+            guard let self else { return false }
+            if self.isSplitRow { self.onSeparate?() } else { self.onClose?() }
+            return true
+        }])
         currentURL = row.url
         setIcon(Favicons.shared.cached(for: row.url) ?? Favicons.placeholder())
         if Favicons.shared.cached(for: row.url) == nil {
@@ -1230,6 +1237,9 @@ final class TabCell: NSTableCellView {
         currentURL = nil
         onClose = nil
         toolTip = "New Tab (⌘T)"
+        setAccessibilityLabel("New Tab")   // reused cells would otherwise keep a closed tab's title
+        setAccessibilitySelected(false)
+        setAccessibilityCustomActions(nil)
     }
 
     override func updateTrackingAreas() {
