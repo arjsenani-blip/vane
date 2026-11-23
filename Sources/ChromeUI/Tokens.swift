@@ -16,11 +16,11 @@ public enum Tokens {
         public static let cardInset: CGFloat = 8
         public static let sidebarPadding: CGFloat = 10
         public static let tabGap: CGFloat = 2
-        public static let sectionGap: CGFloat = 14
+        public static let sectionGap: CGFloat = 16
     }
 
     public enum Size {
-        public static let tabRow: CGFloat = 30
+        public static let tabRow: CGFloat = 28
         public static let favicon: CGFloat = 16
         public static let favoriteTile: CGFloat = 44
         public static let urlPill: CGFloat = 32

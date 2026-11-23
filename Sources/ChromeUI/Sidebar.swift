@@ -41,6 +41,8 @@ public struct SidebarState: Equatable {
     public var host: String = ""
     public var isSecure = false
     public var blockerOn = true
+    /// The page has an article Reader can show (book button in the address pill).
+    public var readerAvailable = false
     public var canGoBack = false
     public var canGoForward = false
     public var isLoading = false
@@ -160,6 +162,9 @@ public protocol SidebarDelegate: AnyObject {
     func sidebarOpenDownloads(from view: NSView)
     /// The shield in the address pill: per-site settings.
     func sidebarSiteSettings()
+    func sidebarToggleReader()
+    /// The last picture of a tab that isn't on screen, for the hover preview; nil for none.
+    func sidebarPreviewImage(for id: TabID) -> NSImage?
 }
 
 /// The vertical sidebar: fixed navigation and address pill on top, a strip of
@@ -216,6 +221,7 @@ public final class SidebarViewController: NSViewController {
         sidebarButton.setAccessibilityLabel("Hide or show the sidebar")
         urlPill.onClick = { [weak self] in self?.delegate?.sidebarOpenPalette() }
         urlPill.onShieldClick = { [weak self] in self?.delegate?.sidebarSiteSettings() }
+        urlPill.onReader = { [weak self] in self?.delegate?.sidebarToggleReader() }
 
         pager.wantsLayer = true
         pager.layer?.masksToBounds = true
@@ -247,7 +253,7 @@ public final class SidebarViewController: NSViewController {
         libraryBadge.textColor = .white
         libraryBadge.alignment = .center
         libraryBadge.wantsLayer = true
-        libraryBadge.layer?.cornerRadius = 6
+        libraryBadge.layer?.cornerRadius = Tokens.Radius.control
         libraryBadge.isHidden = true
         libraryBadge.translatesAutoresizingMaskIntoConstraints = false
         libraryButton.addSubview(libraryBadge)
@@ -336,6 +342,7 @@ public final class SidebarViewController: NSViewController {
             reloadButton.image = NSImage(systemSymbolName: new.isLoading ? "xmark" : "arrow.clockwise", accessibilityDescription: new.isLoading ? "Stop" : "Reload")
         }
         urlPill.update(host: new.host, secure: new.isSecure, blocker: new.blockerOn, hue: new.accentHue, style: style)
+        urlPill.setReaderAvailable(new.readerAvailable)
 
         if old.nowPlaying != new.nowPlaying || old.style != new.style {
             if let np = new.nowPlaying { nowPlayingView.update(np, style: style) }
@@ -929,7 +936,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
                 if r.split != nil { delegate?.sidebarSeparateSplit(id) } else { delegate?.sidebarOpenInSplit(id) }
             }
-            else { delegate?.sidebarSelect(id) }
+            else { TabPreview.hover(nil, from: table, title: "") { _ in nil }; delegate?.sidebarSelect(id) }
         case .folder(let f): delegate?.sidebarToggleFolder(f.id)
         case .newTab: delegate?.sidebarNewTab()
         case .divider: break
@@ -970,6 +977,10 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             v.configure(r, selected: r.members.contains { $0 == page.selected }, style: style, indent: indent, focused: page.selected)
             v.onClose = { [weak self] in self?.delegate?.sidebarClose(r.id) }
             v.onSeparate = r.split == nil ? nil : { [weak self] in self?.delegate?.sidebarSeparateSplit(r.id) }
+            v.onHover = { [weak self, weak v] inside in
+                guard let self, let v else { return }
+                TabPreview.hover(inside && r.split == nil ? r.id : nil, from: v, title: r.title) { [weak self] in self?.delegate?.sidebarPreviewImage(for: $0) }
+            }
         case .folder(let f):
             guard let v = view as? FolderCell else { return }
             v.configure(f, style: style)
@@ -1153,7 +1164,10 @@ final class TabCell: NSTableCellView {
         background.layer?.shadowOpacity = selected && style.tinted && !style.onDark ? 0.08 : 0
         background.layer?.shadowRadius = 2
         background.layer?.shadowOffset = CGSize(width: 0, height: -1)
-        alphaValue = row.sleeping && !selected ? 0.6 : 1
+        // Sleeping: quieter icon and title, but the row itself (hover, close) stays crisp.
+        alphaValue = 1
+        icon.alphaValue = row.sleeping && !selected ? 0.5 : 1
+        if row.sleeping && !selected { label.textColor = Tokens.secondaryInk }
         audio.isHidden = !row.playing
         toolTip = row.sleeping ? "\(row.title) — sleeping" : row.title
         setAccessibilityLabel([row.title, row.playing ? "playing audio" : nil, row.sleeping ? "sleeping" : nil].compactMap { $0 }.joined(separator: ", "))
@@ -1226,7 +1240,7 @@ final class TabCell: NSTableCellView {
 
     func configureNewTab(style: SidebarStyle) {
         iconLeading?.constant = 10
-        isSplitRow = false; segments.isHidden = true; icon.isHidden = false; label.isHidden = false
+        isSplitRow = false; segments.isHidden = true; icon.isHidden = false; icon.alphaValue = 1; label.isHidden = false
         selected = false
         self.style = style
         label.stringValue = "New Tab"
@@ -1241,6 +1255,7 @@ final class TabCell: NSTableCellView {
         alphaValue = 1
         currentURL = nil
         onClose = nil
+        onHover = nil
         toolTip = "New Tab (⌘T)"
         setAccessibilityLabel("New Tab")   // reused cells would otherwise keep a closed tab's title
         setAccessibilitySelected(false)
@@ -1255,12 +1270,15 @@ final class TabCell: NSTableCellView {
         tracking = area
     }
 
+    var onHover: ((Bool) -> Void)?
     override func mouseEntered(with event: NSEvent) {
+        onHover?(true)
         hovering = true
         closeButton.isHidden = (isSplitRow ? onSeparate : onClose) == nil
         if !selected { background.layer?.backgroundColor = style.quietFill.withAlphaComponent(style.onDark ? 0.06 : 0.22).cgColor }
     }
     override func mouseExited(with event: NSEvent) {
+        onHover?(false)
         hovering = false
         closeButton.isHidden = true
         if !selected { background.layer?.backgroundColor = NSColor.clear.cgColor }
@@ -1374,6 +1392,21 @@ final class DividerCell: NSTableCellView {
 final class URLPill: NSView {
     var onClick: (() -> Void)?
     var onShieldClick: (() -> Void)?
+    var onReader: (() -> Void)?
+    private lazy var readerButton: NSButton = {
+        let b = NSButton(image: NSImage(systemSymbolName: "book", accessibilityDescription: "Reader")!, target: self, action: #selector(readerClicked))
+        b.isBordered = false
+        b.symbolConfiguration = .init(pointSize: 12, weight: .regular)
+        b.contentTintColor = Tokens.secondaryInk
+        b.toolTip = "Reader (⇧⌘R)"
+        b.isHidden = true
+        return b
+    }()
+    @objc private func readerClicked() { onReader?() }
+    func setReaderAvailable(_ on: Bool) {
+        if readerButton.superview == nil { accessories.insertArrangedSubview(readerButton, at: 0) }
+        readerButton.isHidden = !on
+    }
     private let shield = NSImageView()
     private let host = NSTextField(labelWithString: "")
     private let accessories = NSStackView()
@@ -1425,6 +1458,7 @@ final class URLPill: NSView {
     /// Same buttons in the same order stay put (moving an anchor view closes
     /// any popover shown from it).
     func setAccessories(_ views: [NSView]) {
+        let views = [readerButton] + views   // the reader button always leads
         if accessories.arrangedSubviews.count == views.count,
            zip(accessories.arrangedSubviews, views).allSatisfy({ $0 === $1 }) { return }
         accessories.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -1441,7 +1475,7 @@ final class URLPill: NSView {
     override func mouseDown(with event: NSEvent) {
         // Clicks on an extension button go to the button, not the palette.
         let p = convert(event.locationInWindow, from: nil)
-        if accessories.frame.contains(p), !accessories.arrangedSubviews.isEmpty { return }
+        if accessories.frame.contains(p), accessories.arrangedSubviews.contains(where: { !$0.isHidden }) { return }
         if shield.frame.insetBy(dx: -6, dy: -8).contains(p), !host.stringValue.isEmpty, lastUpdate?.0.isEmpty == false { onShieldClick?(); return }
         onClick?()
     }
@@ -1790,5 +1824,40 @@ public extension NSImage {
         image.isTemplate = false
         image.accessibilityDescription = name
         return image
+    }
+}
+
+/// Hover a background tab for a moment to see its last picture. Uses the snapshot the
+/// tab already keeps for waking, so it costs no extra memory.
+@MainActor
+enum TabPreview {
+    private static var popover: NSPopover?
+    private static var pending: DispatchWorkItem?
+
+    static func hover(_ id: TabID?, from view: NSView, title: String, image: @escaping (TabID) -> NSImage?) {
+        pending?.cancel()
+        popover?.close()
+        popover = nil
+        guard let id else { return }
+        let work = DispatchWorkItem { [weak view] in
+            guard let view, view.window != nil, let img = image(id), img.size.width > 0 else { return }
+            let width: CGFloat = 240
+            let size = NSSize(width: width, height: (width * img.size.height / img.size.width).rounded())
+            let imageView = NSImageView(frame: NSRect(origin: .zero, size: size))
+            imageView.image = img
+            imageView.imageScaling = .scaleProportionallyUpOrDown
+            imageView.setAccessibilityLabel("Preview of \(title)")
+            let vc = NSViewController()
+            vc.view = imageView
+            let p = NSPopover()
+            p.contentViewController = vc
+            p.contentSize = size
+            p.behavior = .applicationDefined
+            p.animates = !Tokens.Motion.reduceMotion
+            p.show(relativeTo: view.bounds, of: view, preferredEdge: .maxX)
+            popover = p
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
     }
 }

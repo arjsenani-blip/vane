@@ -28,7 +28,7 @@ public final class DownloadsButton: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        hover.cornerRadius = 6
+        hover.cornerRadius = Tokens.Radius.control
         hover.opacity = 0
         layer?.addSublayer(hover)
         layer?.addSublayer(stage)

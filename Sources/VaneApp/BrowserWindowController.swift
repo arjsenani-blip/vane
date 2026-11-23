@@ -296,6 +296,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let live = shownSelection.flatMap { runtime.tab($0) }
         var s = SidebarState()
         s.blockerOn = app.privacy.blockContent
+        s.readerAvailable = live?.isReaderable ?? false
         func row(_ id: TabID) -> SidebarState.Row? {
             guard let t = store.tabs[id] else { return nil }
             let w = runtime.existingTab(id)
@@ -447,7 +448,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let focus = tabs.firstIndex(of: id) ?? 0
         let spaceChanged = shownTab.map { store.space(containing: $0)?.id != spaceID } ?? false
         // Pages leaving the screen: snapshot them while they're still painted, for their wake later.
-        for old in visibleTabs where !tabs.contains(old) { runtime.existingTab(old)?.captureSnapshot() }
+        for old in visibleTabs where !tabs.contains(old) {
+            runtime.existingTab(old)?.captureSnapshot()
+            runtime.existingTab(old)?.pictureInPictureIfPlayingVideo()   // keep watching in a floating window
+        }
         arrangePanes(tabs, sizes: group?.sizes ?? [1], vertical: group?.vertical ?? false, focus: focus)
         for t in tabs {
             let wasSleeping = store.tabs[t]?.isSleeping ?? false
@@ -893,6 +897,10 @@ extension BrowserWindowController: SidebarDelegate {
 
     func sidebarOpenDownloads(from view: NSView) { toggleDownloads(from: view) }
     func sidebarSiteSettings() { showSiteSettings() }
+    func sidebarToggleReader() { toggleReader() }
+    func sidebarPreviewImage(for id: TabID) -> NSImage? {
+        id == store.selectedTab?.id ? nil : runtime.tab(id)?.snapshot
+    }
 
     func sidebarTabDragBegan(_ id: TabID) { panes.beginTabDrop() }
 

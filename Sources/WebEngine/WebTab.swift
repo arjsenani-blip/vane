@@ -47,6 +47,12 @@ public final class WebTab: NSObject {
         webView?.evaluateJavaScript(MediaScript.togglePlayback, in: nil, in: Worlds.media)
     }
 
+    /// Called when the tab leaves the screen while it plays media.
+    public func pictureInPictureIfPlayingVideo() {
+        guard activity.contains(.playingMedia) else { return }
+        webView?.evaluateJavaScript(MediaScript.autoPictureInPicture, in: nil, in: Worlds.media)
+    }
+
     public func togglePictureInPicture() {
         webView?.evaluateJavaScript(MediaScript.pictureInPicture, in: nil, in: Worlds.media)
     }
@@ -64,7 +70,8 @@ public final class WebTab: NSObject {
         guard let view = webView, view.window != nil, !view.bounds.isEmpty else { return }
         let config = WKSnapshotConfiguration()
         config.afterScreenUpdates = false
-        config.snapshotWidth = NSNumber(value: Double(min(view.bounds.width, 1280)))
+        // 640pt is plenty for the wake cross-fade and hover preview, at a quarter of the memory of full width.
+        config.snapshotWidth = NSNumber(value: Double(min(view.bounds.width, 640)))
         view.takeSnapshot(with: config) { [weak self] image, _ in
             MainActor.assumeIsolated { if let image { self?.snapshot = image } }
         }

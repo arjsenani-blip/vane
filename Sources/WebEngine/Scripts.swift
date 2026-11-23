@@ -197,6 +197,17 @@ enum MediaScript {
     })();
     """
 
+    /// Leaving a tab: float a playing, audible video. Skips calls (camera streams),
+    /// muted background loops, and videos already floating.
+    static let autoPictureInPicture = """
+    (() => {
+      const v = [...document.querySelectorAll('video')].find(v => !v.paused && !v.muted && !v.srcObject && v.videoWidth > 0 && v.readyState > 2);
+      if (!v || v.webkitPresentationMode !== 'inline' || !v.webkitSupportsPresentationMode?.('picture-in-picture')) return false;
+      v.webkitSetPresentationMode('picture-in-picture');
+      return true;
+    })();
+    """
+
     static let pictureInPicture = """
     (() => {
       const v = [...document.querySelectorAll('video')].find(v => !v.paused) || document.querySelector('video');
