@@ -50,10 +50,22 @@ enum Farbling {
             const n = Math.max(1, Math.floor(data.length / 4 / 2000));
             for (let i = 0; i < n; i++) { const p = Math.floor(rand() * (data.length / 4)) * 4; data[p] ^= 1; }
           };
+          // Fingerprint tests read small canvases (about 300x150). Bigger reads are
+          // video frames, photos and drawings: leave them exact and cheap, so calls,
+          // background blur and exports aren't touched.
+          const small = (w, h) => w * h > 0 && w * h <= 512 * 512;
+          const ctxs = new WeakMap();
+          const origGetContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, ...a) {
+            const ctx = origGetContext.call(this, type, ...a);
+            if (ctx && !ctxs.has(this)) ctxs.set(this, type);
+            return ctx;
+          };
           const noisyCopy = (canvas) => {
             const w = canvas.width, h = canvas.height;
-            if (w * h === 0 || w * h > 4096 * 4096) return null;
-            const ctx = canvas.getContext('2d');
+            // Never create a 2D context on a canvas that has none (or a WebGL one): it would break the page's own setup.
+            if (!small(w, h) || ctxs.get(canvas) !== '2d') return null;
+            const ctx = origGetContext.call(canvas, '2d');
             if (!ctx) return null;
             const img = origGetImageData.call(ctx, 0, 0, w, h);
             farble(img.data);
@@ -64,7 +76,7 @@ enum Farbling {
           };
           CanvasRenderingContext2D.prototype.getImageData = function (x, y, w, h) {
             const img = origGetImageData.call(this, x, y, w, h);
-            farble(img.data);
+            if (small(img.width, img.height)) farble(img.data);
             return img;
           };
           HTMLCanvasElement.prototype.toDataURL = function (...a) {
@@ -92,8 +104,14 @@ enum Farbling {
           // Audio: tiny seeded offset on analysis read-outs.
           if (self.AudioBuffer) {
             const orig = AudioBuffer.prototype.getChannelData;
+            // getChannelData returns the live buffer: noise each channel once, or it piles up on every read.
+            const done = new WeakMap();
             AudioBuffer.prototype.getChannelData = function (c) {
               const data = orig.call(this, c);
+              let set = done.get(this);
+              if (!set) { set = new Set(); done.set(this, set); }
+              if (set.has(c)) return data;
+              set.add(c);
               s = seed >>> 0;
               for (let i = 0; i < data.length; i += 997) data[i] += (rand() - 0.5) * 1e-7;
               return data;
@@ -151,6 +169,16 @@ enum MediaScript {
       };
       for (const e of ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange'])
         document.addEventListener(e, report, true);
+
+      // Typing in a form or editor marks the tab so it isn't put to sleep (and the typing lost).
+      let dirty = false;
+      const mark = (d) => { if (d === dirty) return; dirty = d; try { h.postMessage({ type: 'formDirty', dirty: d }); } catch (_) {} };
+      document.addEventListener('input', (e) => {
+        const t = e.target;
+        if (!e.isTrusted || !t) return;
+        if (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(checkbox|radio|range|color|file|submit|button|search|password)$/i.test(t.type || ''))) mark(true);
+      }, true);
+      document.addEventListener('submit', () => mark(false), true);
     })();
     """
 

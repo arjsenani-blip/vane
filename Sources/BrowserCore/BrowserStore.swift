@@ -472,6 +472,19 @@ public final class BrowserStore {
         return archivedIDs
     }
 
+    /// Undo for an archive sweep: reopens those tabs (asleep) in the spaces they came from.
+    public func restoreArchived(_ ids: [TabID]) {
+        let wanted = Set(ids)
+        let items = archive.filter { wanted.contains($0.id) }
+        archive.removeAll { wanted.contains($0.id) }
+        for item in items {
+            let space = spaces.contains { $0.id == item.spaceID } ? item.spaceID : currentSpaceID
+            let id = openTab(item.url, select: false, in: space)
+            tabs[id]?.title = item.title
+            tabs[id]?.isSleeping = true
+        }
+    }
+
     public func snapshot() -> SessionSnapshot {
         let keptSpaces = spaces.filter { !ephemeralSpaces.contains($0.id) }
         let keptTabIDs = Set(keptSpaces.flatMap(\.allTabs))

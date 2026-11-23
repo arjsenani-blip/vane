@@ -78,7 +78,8 @@ enum CredentialBanner {
             banner.widthAnchor.constraint(lessThanOrEqualToConstant: 680),
         ])
         current = banner
-        NSAccessibility.post(element: banner, notification: .announcementRequested, userInfo: [.announcement: text])
+        NSAccessibility.post(element: window as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak banner] in banner?.removeFromSuperview() }
     }
 }

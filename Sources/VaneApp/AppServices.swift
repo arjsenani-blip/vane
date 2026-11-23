@@ -69,6 +69,12 @@ final class AppServices {
         // No filter-list download or 130k-rule compile unless built-in blocking is on.
         if privacy.blockContent { await blocking.start() }
         do {
+            dnsProxy.onSystemDNSFallback { [weak self] in
+                CredentialBanner.show(in: self?.frontController?.window, symbol: "exclamationmark.shield",
+                                      text: "This network blocks private DNS, so Vane is using the network's DNS for now.",
+                                      primary: "OK", secondary: "Details", timeout: 15, primaryAction: {},
+                                      secondaryAction: { [weak self] in self?.showDNSFallbackDetails() })
+            }
             try await dnsProxy.start()
             // VANE_NO_PROXY=1: benchmarking only (load times without the DoH proxy).
             if ProcessInfo.processInfo.environment["VANE_NO_PROXY"] != "1" {
@@ -87,13 +93,13 @@ final class AppServices {
         runtime.startHibernation()
         PowerMonitor.shared.onChange = { [weak self] save in self?.runtime.onBattery = save }
         PowerMonitor.shared.start()
-        store.runArchive()
+        announceArchived(store.runArchive())
         Task { try? await engine.refreshHistoryCache() }
         // Battery: nothing polls. The session saves a few seconds after it
         // actually changes (observeForSave, at the top); archiving runs every 10 minutes
         // with generous tolerance so macOS can coalesce the wake-up with other work.
         saveTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.store.runArchive() }
+            MainActor.assumeIsolated { guard let self else { return }; self.announceArchived(self.store.runArchive()) }
         }
         saveTimer?.tolerance = 120
         Task.detached(priority: .background) { [history] in try? await history?.decayInputHistory() }
@@ -442,5 +448,26 @@ struct CodablePrivacy: Codable {
         s.blockContent = blockContent; s.fingerprintProtection = fingerprintProtection
         s.httpsOnly = httpsOnly; s.stripTrackingParameters = stripTrackingParameters
         return s
+    }
+}
+
+extension AppServices {
+    /// Auto-archive used to be silent: a tab could vanish overnight. Say so, with Undo.
+    func announceArchived(_ ids: [TabID]) {
+        guard !ids.isEmpty else { return }
+        let n = ids.count
+        CredentialBanner.show(in: frontController?.window, symbol: "archivebox",
+                              text: n == 1 ? "Archived 1 tab you hadn't used in a while" : "Archived \(n) tabs you hadn't used in a while",
+                              primary: "Undo", secondary: "OK", timeout: 20,
+                              primaryAction: { [weak self] in self?.store.restoreArchived(ids) })
+    }
+}
+
+extension AppServices {
+    func showDNSFallbackDetails() {
+        let alert = NSAlert()
+        alert.messageText = "Private DNS is blocked on this network"
+        alert.informativeText = "School, work and hotel Wi-Fi often block encrypted DNS. Pages load again, but this network can now see which sites you visit. Vane tries private DNS again after you relaunch it or change the resolver in Settings → Privacy."
+        alert.runModal()
     }
 }

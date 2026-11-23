@@ -216,7 +216,11 @@ public final class WebTab: NSObject {
     private func refreshActivity() {
         guard let view = webView else { return }
         var a = activity.subtracting(.capturing)
-        if view.cameraCaptureState != .none || view.microphoneCaptureState != .none { a.insert(.capturing) }
+        let capturing = view.cameraCaptureState != .none || view.microphoneCaptureState != .none
+        if capturing { a.insert(.capturing) }
+        // A call keeps running at full speed when you switch to another tab (WebKit
+        // otherwise throttles views that leave the window, which stutters outgoing video).
+        view.configuration.preferences.inactiveSchedulingPolicy = capturing ? .none : .suspend
         activity = a
         changed()
     }
@@ -316,6 +320,7 @@ extension WebTab: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if errorPagePending { errorPagePending = false; return }   // no cosmetics, no history entry
         failedURL = nil
+        setFormDirty(false)   // a new page has no typing yet
         committedSinceWake = committedSinceWake ?? Date()
         if let host = webView.url?.host() { injectCosmetics(host: host) }
         if let url = webView.url { delegate?.webTab(self, didCommit: url, title: webView.title, typed: pendingTyped) }

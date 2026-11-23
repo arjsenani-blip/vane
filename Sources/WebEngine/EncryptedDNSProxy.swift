@@ -92,6 +92,12 @@ public final class EncryptedDNSProxy {
         didSet { if resolver != oldValue { engine.setResolver(resolver) } }
     }
 
+    /// Called on the main actor when the network blocks encrypted DNS and the
+    /// proxy falls back to the system resolver for this session.
+    public func onSystemDNSFallback(_ handler: @escaping @MainActor @Sendable () -> Void) {
+        engine.queue.sync { engine.onSystemDNSFallback = { Task { @MainActor in handler() } } }
+    }
+
     /// The bound port while running, otherwise nil.
     public private(set) var port: UInt16?
 
@@ -186,7 +192,14 @@ final class ProxyEngine: @unchecked Sendable {
     /// still encrypted, rather than every page hanging for the full connect timeout.
     private var consecutiveFailures = 0
     private(set) var usingBackupResolver = false
+    /// The backup failed too: the network blocks encrypted DNS (school and
+    /// captive-portal Wi-Fi often do). New connections use the system resolver
+    /// until the resolver setting changes, and the app shows that it happened.
+    private(set) var usingSystemDNS = false
     static let failoverThreshold = 3
+    static let systemFallbackThreshold = 6
+    /// Called on `queue` once, when the proxy falls back to system DNS.
+    var onSystemDNSFallback: (@Sendable () -> Void)?
     private var sessions: [ObjectIdentifier: ProxySession] = [:]
     private(set) var listenPort: UInt16 = 0
     private var startContinuation: CheckedContinuation<UInt16, Error>?
@@ -215,6 +228,7 @@ final class ProxyEngine: @unchecked Sendable {
             self.privacyContext = Self.makePrivacyContext(for: resolver)
             self.consecutiveFailures = 0
             self.usingBackupResolver = false
+            self.usingSystemDNS = false
         }
     }
 
@@ -231,6 +245,14 @@ final class ProxyEngine: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(queue))
         if success { consecutiveFailures = 0; return }
         consecutiveFailures += 1
+        if usingBackupResolver, !usingSystemDNS, consecutiveFailures >= Self.systemFallbackThreshold {
+            usingSystemDNS = true
+            consecutiveFailures = 0
+            privacyContext = nil
+            log.notice("Encrypted DNS blocked on this network; using system DNS")
+            onSystemDNSFallback?()
+            return
+        }
         guard consecutiveFailures >= Self.failoverThreshold, !usingBackupResolver,
               let backup = Self.backup(for: resolver) else { return }
         usingBackupResolver = true
@@ -576,6 +598,9 @@ final class ProxySession: @unchecked Sendable {
                 // .waiting covers DNS failures (NXDOMAIN, or a blocked cleartext
                 // query). The browser retries on its own; don't hold the client.
                 if self.established { self.close(); return }
+                // A DNS failure counts toward failover: on a network that blocks encrypted
+                // DNS every lookup fails fast like this, so nothing would ever time out.
+                if case .dns = error { self.engine.recordUpstream(success: false) }
                 self.engine.log.debug("Proxy upstream failed: \(String(describing: error), privacy: .private)")
                 self.respondAndClose(502, "Bad Gateway")
             case .cancelled:
