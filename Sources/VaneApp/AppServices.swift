@@ -334,9 +334,14 @@ extension AppServices: WebTabDelegate {
             if record.activity != tab.activity { record.activity = tab.activity }
         }
         for c in controllers where c.store.currentSpace.selected == tab.id { c.scheduleRefresh() }
+        // Docs, Sheets and Slides share docs.google.com: keep each one's own icon (never from private tabs).
+        if let icon = tab.declaredIcon, let page = tab.url, !isPrivate(tab.id) {
+            Favicons.shared.learn(page: page, icon: icon) { [weak self] in self?.controllers.forEach { $0.scheduleRefresh() } }
+        }
     }
 
     func webTab(_ tab: WebTab, didCommit url: URL, title: String?, typed: Bool) {
+        if BrowserStore.autoGroupEnabled, store.autoGroup(tab.id) { controllers.forEach { $0.scheduleRefresh() } }
         if tab.id == frontController?.store.currentSpace.selected, extensions.storeExtensionID(for: url) != nil, title == nil || !typed {
             offerStoreInstall(for: url)
         }

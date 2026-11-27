@@ -1,4 +1,5 @@
 import AppKit
+import BrowserCore
 
 /// Favicons fetched from the site itself (never a third-party favicon
 /// service), cached in memory and on disk by host.
@@ -22,8 +23,20 @@ public final class Favicons {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
+    /// Scope ("docs.google.com~spreadsheets") → icon file name, for pages whose
+    /// declared icon differs from the host's. Loaded once; written only when it changes.
+    private lazy var scopes: [String: String] = {
+        guard let data = try? Data(contentsOf: scopesFile) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }()
+    private var scopesFile: URL { folder.appending(path: "scopes.json") }
+
     public func cached(for url: URL?) -> NSImage? {
-        guard let host = url?.host() else { return nil }
+        guard let url, let host = url.host() else { return nil }
+        if let key = IconScope.key(for: url), let name = scopes[key] {
+            if let image = memory[name] { return image }
+            if let image = NSImage(contentsOf: folder.appending(path: name + ".png")) { memory[name] = image; return image }
+        }
         if let image = memory[host] { return image }
         let file = folder.appending(path: host + ".png")
         if let image = NSImage(contentsOf: file) { memory[host] = image; return image }
@@ -40,10 +53,32 @@ public final class Favicons {
         parts.path = "/favicon.ico"
         // A host that can't form a URL (malformed or odd IPv6) gets no icon rather than a crash.
         guard let icon = parts.url else { return completion(nil) }
-        waiters[host, default: []].append(completion)
-        guard !inflight.contains(host) else { return }
-        inflight.insert(host)
-        let file = folder.appending(path: host + ".png")
+        fetch(icon, as: host, completion: completion)
+    }
+
+    /// Remembers the icon a page declares (`<link rel=icon>`) for its scope, when it
+    /// isn't just the host's /favicon.ico. Calls `changed` only when a new icon is
+    /// in place, so the caller refreshes rows once; a known icon costs one lookup.
+    public func learn(page: URL, icon: URL, changed: @escaping () -> Void) {
+        guard let key = IconScope.key(for: page), IconScope.isDistinct(icon: icon, page: page) else { return }
+        let name = IconScope.fileName(for: icon)
+        if scopes[key] == name { return }
+        let assign = { [weak self] in
+            guard let self else { return }
+            self.scopes[key] = name
+            if let data = try? JSONEncoder().encode(self.scopes) { try? data.write(to: self.scopesFile, options: .atomic) }
+            changed()
+        }
+        if memory[name] != nil || FileManager.default.fileExists(atPath: folder.appending(path: name + ".png").path) { return assign() }
+        fetch(icon, as: name) { image in if image != nil { assign() } }
+    }
+
+    /// One cookieless fetch per key at a time; the PNG lands at <key>.png.
+    private func fetch(_ icon: URL, as key: String, completion: @escaping (NSImage?) -> Void) {
+        waiters[key, default: []].append(completion)
+        guard !inflight.contains(key) else { return }
+        inflight.insert(key)
+        let file = folder.appending(path: key + ".png")
         let session = self.session
         Task.detached(priority: .utility) {
             var image: NSImage?
@@ -57,9 +92,9 @@ public final class Favicons {
                 }
             }
             await MainActor.run { [image] in
-                self.inflight.remove(host)
-                if let image { self.memory[host] = image }
-                self.waiters.removeValue(forKey: host)?.forEach { $0(image) }
+                self.inflight.remove(key)
+                if let image { self.memory[key] = image }
+                self.waiters.removeValue(forKey: key)?.forEach { $0(image) }
             }
         }
     }

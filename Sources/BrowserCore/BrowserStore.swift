@@ -413,6 +413,63 @@ public final class BrowserStore {
         mutateSpace(id) { $0.icon = icon }
     }
 
+    // MARK: Auto-grouping
+
+    public static let autoGroupKey = "autoGroupTabs"
+    /// Whether a site's third Today tab gathers them into a folder (on unless turned off in Settings).
+    public static var autoGroupEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: autoGroupKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: autoGroupKey) }
+    }
+
+    /// The name a site's folder gets: the host without "www." (docs.google.com stays apart from mail.google.com).
+    public static func siteName(for url: URL?) -> String? {
+        guard let url, url.scheme == "http" || url.scheme == "https", var host = url.host()?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host
+    }
+
+    private func siteFolder(in space: Space, named site: String) -> UUID? {
+        space.folders.first { $0.parentID == nil && $0.name == site }?.id
+    }
+
+    /// Gathers Today tabs from every site with at least `minimum` of them into a
+    /// folder named for the site, reusing one already there. Returns how many moved.
+    @discardableResult
+    public func groupTodayBySite(in spaceID: UUID, minimum: Int = 2) -> Int {
+        guard let space = spaces.first(where: { $0.id == spaceID }) else { return 0 }
+        var bySite: [String: [TabID]] = [:], order: [String] = []
+        for id in space.today {
+            guard let site = Self.siteName(for: tabs[id]?.url) else { continue }
+            if bySite[site] == nil { order.append(site) }
+            bySite[site, default: []].append(id)
+        }
+        var moved = 0
+        for site in order.reversed() {   // newFolder lands on top, so the busiest-recent site ends up first
+            guard let ids = bySite[site] else { continue }
+            let existing = spaces.first { $0.id == spaceID }.flatMap { siteFolder(in: $0, named: site) }
+            guard existing != nil || ids.count >= minimum else { continue }
+            let folder = existing ?? newFolder(in: spaceID, name: site)
+            for id in ids { moveTab(id, toFolder: folder) }
+            moved += ids.count
+        }
+        return moved
+    }
+
+    /// Auto mode, run when a Today tab lands on a page: it joins its site's folder if
+    /// one exists, or starts one once `minimum` Today tabs share the site. Returns true if it moved.
+    @discardableResult
+    public func autoGroup(_ id: TabID, minimum: Int = 3) -> Bool {
+        guard tabs[id]?.tier == .today, let space = space(containing: id),
+              let site = Self.siteName(for: tabs[id]?.url) else { return false }
+        if let folder = siteFolder(in: space, named: site) { moveTab(id, toFolder: folder); return true }
+        let same = space.today.filter { Self.siteName(for: tabs[$0]?.url) == site }
+        guard same.count >= minimum else { return false }
+        let folder = newFolder(in: space.id, name: site)
+        for t in same { moveTab(t, toFolder: folder) }
+        return true
+    }
+
     /// Archives every today tab in a space (the sidebar's "Clear"), keeping the selected one.
     @discardableResult
     public func clearToday(in spaceID: UUID, keepSelected: Bool = true) -> [TabID] {

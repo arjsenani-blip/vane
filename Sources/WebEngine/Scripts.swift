@@ -140,7 +140,8 @@ enum ReaderScript {
     """
 
     static let probe = """
-    (() => typeof isProbablyReaderable === 'function' && isProbablyReaderable(document))();
+    (() => [typeof isProbablyReaderable === 'function' && isProbablyReaderable(document),
+            (document.querySelector('link[rel~="icon"]') || {}).href || null])();
     """
 }
 

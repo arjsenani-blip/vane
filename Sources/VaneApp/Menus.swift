@@ -107,6 +107,7 @@ enum Menus {
         main.addItem(submenu("Spaces", [
             item("New Space", #selector(AppDelegate.newSpace), "n", [.command, .option], target: target),
             item("New Folder", #selector(AppDelegate.newFolder), "n", [.command, .option, .shift], target: target),
+            item("Group Tabs by Site", #selector(AppDelegate.groupTabsBySite), "", target: target),
             item("Next Space", #selector(AppDelegate.nextSpace), "]", [.command, .option], target: target),
             item("Previous Space", #selector(AppDelegate.previousSpace), "[", [.command, .option], target: target),
         ]))

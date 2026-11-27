@@ -126,6 +126,8 @@ public struct Space: Codable, Sendable, Identifiable, Equatable {
             return g.tabs.count >= 2 ? g : nil
         }
     }
+    /// Notion-style page icons offered beside the symbols for spaces and folders.
+    public static let emoji = ["📁", "⭐️", "📌", "📚", "💼", "🧪", "🎨", "💡", "📅", "🎵", "✈️", "🏠", "📝", "🛒", "🎮", "🌱"]
     public static let icons = ["house", "briefcase", "flask", "book.closed", "paintpalette", "gamecontroller",
                                "music.note", "airplane", "leaf", "graduationcap", "cart", "heart"]
 

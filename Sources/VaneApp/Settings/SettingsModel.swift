@@ -81,6 +81,7 @@ final class SettingsModel {
 
     var searchEngine: SearchEngine = SearchEngine.current { didSet { SearchEngine.current = searchEngine } }
     var searchSuggestions = SearchEngine.suggestionsEnabled { didSet { SearchEngine.suggestionsEnabled = searchSuggestions } }
+    var autoGroup = BrowserStore.autoGroupEnabled { didSet { BrowserStore.autoGroupEnabled = autoGroup } }
 
     // Spaces pane selection
     var selectedSpaceID: UUID?

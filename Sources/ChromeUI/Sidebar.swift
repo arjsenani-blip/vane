@@ -1321,8 +1321,9 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     init() {
         super.init(frame: .zero)
         identifier = FolderCell.id
-        glyph.symbolConfiguration = .init(pointSize: 13, weight: .medium)
+        glyph.symbolConfiguration = .init(pointSize: 13, weight: .regular)   // Notion's thin line icons
         glyph.contentTintColor = Tokens.secondaryInk
+        glyph.imageScaling = .scaleProportionallyDown
         name.isBordered = false
         name.drawsBackground = false
         name.isEditable = false
@@ -1338,6 +1339,7 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
             glyph.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             glyph.centerYAnchor.constraint(equalTo: centerYAnchor),
             glyph.widthAnchor.constraint(equalToConstant: Tokens.Size.favicon),
+            glyph.heightAnchor.constraint(equalToConstant: Tokens.Size.favicon),
             name.leadingAnchor.constraint(equalTo: glyph.trailingAnchor, constant: 10),
             name.centerYAnchor.constraint(equalTo: centerYAnchor),
             count.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 6),
@@ -1352,7 +1354,13 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         name.stringValue = f.name
         name.font = .systemFont(ofSize: style.fontSize, weight: .medium)
         name.textColor = .labelColor
-        glyph.image = NSImage(systemSymbolName: f.icon ?? (f.expanded ? "folder.fill" : "folder"), accessibilityDescription: nil)
+        if let icon = f.icon {
+            glyph.image = NSImage.spaceIcon(icon, pointSize: 13)   // a symbol or an emoji
+        } else if f.name.contains("."), let site = Favicons.shared.cached(for: URL(string: "https://" + f.name)) {
+            glyph.image = site   // a site folder (Group Tabs by Site) wears the site's own icon
+        } else {
+            glyph.image = NSImage(systemSymbolName: f.expanded ? "folder.fill" : "folder", accessibilityDescription: nil)
+        }
         // When collapsed, how many tabs it holds; when open the children speak for themselves.
         count.stringValue = f.expanded || f.children.isEmpty ? "" : "\(f.children.count)"
         toolTip = f.expanded ? "Click to collapse" : "Click to expand"

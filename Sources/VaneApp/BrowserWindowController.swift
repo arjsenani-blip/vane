@@ -1026,6 +1026,15 @@ extension BrowserWindowController: SidebarDelegate {
             item.state = windowSpace.icon == symbol ? .on : .off
             iconMenu.addItem(item)
         }
+        iconMenu.addItem(.separator())
+        for emoji in Space.emoji {
+            let item = ClosureMenuItem(title: emoji) { [weak self] in
+                guard let self else { return }
+                self.store.setIcon(emoji, for: self.windowSpace.id)
+            }
+            item.state = windowSpace.icon == emoji ? .on : .off
+            iconMenu.addItem(item)
+        }
         iconItem.submenu = iconMenu
         menu.addItem(iconItem)
         menu.addItem(.separator())
@@ -1115,6 +1124,13 @@ extension BrowserWindowController: SidebarDelegate {
         sidebar.beginRenamingFolder(id)
     }
 
+    /// Gathers today's tabs into one folder per site (sites with two or more tabs).
+    func groupTabsBySite() {
+        let moved = store.groupTodayBySite(in: windowSpace.id)
+        refresh()
+        Toast.show(moved == 0 ? "No site has two tabs open yet" : "Grouped \(moved) tabs by site", in: window)
+    }
+
     func sidebarToggleFolder(_ id: UUID) {
         store.updateFolder(id) { $0.isExpanded.toggle() }
     }
@@ -1147,6 +1163,12 @@ extension BrowserWindowController: SidebarDelegate {
             }
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             item.state = (folder.icon ?? "folder") == symbol ? .on : .off
+            iconMenu.addItem(item)
+        }
+        iconMenu.addItem(.separator())
+        for emoji in Space.emoji {
+            let item = ClosureMenuItem(title: emoji) { [weak self] in self?.store.updateFolder(id) { $0.icon = emoji } }
+            item.state = folder.icon == emoji ? .on : .off
             iconMenu.addItem(item)
         }
         icons.submenu = iconMenu

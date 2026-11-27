@@ -34,6 +34,8 @@ public final class WebTab: NSObject {
     public private(set) var canGoForward = false
     public private(set) var isSecure = false
     public private(set) var isReaderable = false
+    /// The icon the page declares (`<link rel=icon>`), read once per load with the reader probe.
+    public private(set) var declaredIcon: URL?
     public private(set) var activity: TabActivity = []
     public enum MediaState: Sendable { case none, playing, paused }
     public private(set) var mediaState: MediaState = .none
@@ -249,7 +251,10 @@ public final class WebTab: NSObject {
         guard let view = webView else { return }
         view.evaluateJavaScript(ReaderScript.probe, in: nil, in: Worlds.reader) { [weak self] result in
             MainActor.assumeIsolated {
-                if case .success(let value) = result { self?.isReaderable = (value as? Bool) ?? false }
+                if case .success(let value) = result, let pair = value as? [Any] {
+                    self?.isReaderable = (pair.first as? Bool) ?? false
+                    self?.declaredIcon = (pair.last as? String).flatMap(URL.init(string:))
+                }
                 self?.changed()
             }
         }
@@ -315,6 +320,7 @@ extension WebTab: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         provisionalStart = Date()
         isReaderable = false
+        declaredIcon = nil
         dialogsSuppressed = false
         dialogTimes = []
         changed()

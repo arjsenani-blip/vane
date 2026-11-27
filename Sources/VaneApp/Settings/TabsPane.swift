@@ -38,6 +38,15 @@ struct TabsPane: View {
                     .labelsHidden().pickerStyle(.segmented)
                     Text("Tabs playing media, recording or with unsaved forms never sleep.").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
+                Divider()
+                Toggle(isOn: $model.autoGroup) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Group tabs by site").font(.system(size: 13))
+                        Text("A site's third tab gathers them into a pinned folder. ⌘K → Group Tabs by Site does it now.")
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch).controlSize(.small)
             }
             SettingsCard(title: "Search", help: "For anything that isn't a web address.", fillHeight: true) {
                 SettingsRow(title: "Search engine", help: "Results open on \(model.searchEngine.host).", systemImage: "magnifyingglass") {
