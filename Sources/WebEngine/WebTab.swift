@@ -217,6 +217,7 @@ public final class WebTab: NSObject {
             view.observe(\.hasOnlySecureContent) { [weak self] v, _ in MainActor.assumeIsolated { self?.isSecure = v.hasOnlySecureContent; self?.changed() } },
             view.observe(\.cameraCaptureState) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshActivity() } },
             view.observe(\.microphoneCaptureState) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshActivity() } },
+            view.observe(\.fullscreenState) { [weak self] v, _ in MainActor.assumeIsolated { self?.fullscreenChanged(v) } },
         ]
         url = view.url
         title = view.title ?? ""
@@ -229,9 +230,23 @@ public final class WebTab: NSObject {
         if capturing { a.insert(.capturing) }
         // A call keeps running at full speed when you switch to another tab (WebKit
         // otherwise throttles views that leave the window, which stutters outgoing video).
-        view.configuration.preferences.inactiveSchedulingPolicy = capturing ? .none : .suspend
+        // Same for element fullscreen: the page lives in WebKit's own window then, and once a paused
+        // video drops its media assertion the process got suspended and the video went white.
+        let fullscreen = view.fullscreenState != .notInFullscreen
+        view.configuration.preferences.inactiveSchedulingPolicy = capturing || fullscreen ? .none : .suspend
         activity = a
         changed()
+    }
+
+    private func fullscreenChanged(_ view: WKWebView) {
+        refreshActivity()
+        guard view.fullscreenState == .notInFullscreen else { return }
+        // Back in the card: a one-point resize makes WebKit repaint every tile, in case a layer came back blank.
+        DispatchQueue.main.async { [weak view] in
+            guard let view, view.superview != nil else { return }
+            view.setFrameSize(NSSize(width: max(view.frame.width - 1, 0), height: view.frame.height))
+            view.superview?.needsLayout = true   // constraints put it back next pass
+        }
     }
 
     /// Asks WebKit whether media is playing; called before hibernation decisions.
