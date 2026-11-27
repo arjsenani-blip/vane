@@ -226,7 +226,7 @@ public final class SidebarViewController: NSViewController {
         host.onSwipeBegan = { [weak self] event in self?.trackSwipe(event) ?? false }
 
         let nav = NSStackView(views: [downloadsButton, backButton, forwardButton, reloadButton])
-        nav.spacing = 6
+        nav.spacing = 4
         nav.detachesHiddenViews = true
         downloadsButton.isHidden = true
         downloadsButton.onClick = { [weak self] in
@@ -311,6 +311,8 @@ public final class SidebarViewController: NSViewController {
             // Right after the traffic lights (they end near x = 74), on their centre line.
             sidebarButton.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82),
             sidebarButton.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
+            // Narrow sidebars: the nav buttons never slide under the sidebar toggle (sets the real minimum width).
+            nav.leadingAnchor.constraint(greaterThanOrEqualTo: sidebarButton.trailingAnchor, constant: 6),
             rail.topAnchor.constraint(equalTo: host.topAnchor, constant: 44),
             rail.centerXAnchor.constraint(equalTo: safe.leadingAnchor, constant: column / 2 + 4),
             rail.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor, constant: -12),
