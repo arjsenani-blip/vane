@@ -123,7 +123,7 @@ public final class ThemeBackgroundView: NSView {
 
     func resolved(_ c: ThemeColor, _ theme: SpaceTheme) -> ThemeColor {
         let dark = isDark
-        let backdrop = dark ? ThemeColor(r: 0.11, g: 0.11, b: 0.12) : ThemeColor(r: 0.95, g: 0.95, b: 0.96)
+        let backdrop = dark ? ThemeColor(r: 0.11, g: 0.11, b: 0.12) : Tokens.Surface.lightBackdrop
         var color = c
         if dark, c.brightness > 0.45 {
             // A light theme becomes a deep, still-saturated version of itself:
@@ -132,7 +132,10 @@ public final class ThemeBackgroundView: NSView {
             color = ThemeColor(hue: c.hue, saturation: min(1, max(0.45, c.saturation * 1.15)), brightness: 0.30 + c.brightness * 0.08)
         }
         // In dark mode the backdrop pulls colour out, so lean further toward the theme.
-        return backdrop.mixed(with: color, dark ? min(1, theme.intensity + 0.2) : theme.intensity)
+        // In light mode, pastel themes get an extra paper wash to keep the frame airy;
+        // deliberately dark themes (Midnight, Forest) keep their depth.
+        let airy = c.brightness > 0.45 ? Tokens.Surface.lightThemeStrength : 1
+        return backdrop.mixed(with: color, dark ? min(1, theme.intensity + 0.2) : theme.intensity * airy)
     }
 
     /// The colour text sits on (the gradient's middle), for choosing light or dark text.
@@ -141,7 +144,7 @@ public final class ThemeBackgroundView: NSView {
     }
 
     private func grainOpacity(_ theme: SpaceTheme) -> Float {
-        theme.grain && enabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? (isDark ? 0.10 : 0.16) : 0
+        theme.grain && enabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? Tokens.Surface.grain(dark: isDark) : 0
     }
 
     /// 128×128 monochrome noise, tiled. Generated once.

@@ -25,10 +25,8 @@ public final class ContentCard: NSView {
         wantsLayer = true
         layer?.cornerRadius = Tokens.Radius.contentCard
         layer?.cornerCurve = .continuous
-        // Lifted off the coloured frame: a soft ambient shadow plus a tight contact one.
-        layer?.shadowOpacity = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0 : 0.22
-        layer?.shadowRadius = 14
-        layer?.shadowOffset = CGSize(width: 0, height: -6)
+        // Floats on the frame: one wide, faint ambient shadow.
+        Tokens.Elevation.apply(Tokens.Elevation.card, to: layer)
         clip.wantsLayer = true
         clip.layer?.cornerRadius = Tokens.Radius.contentCard
         clip.layer?.cornerCurve = .continuous

@@ -93,16 +93,16 @@ public struct SidebarStyle: Equatable {
     public init() {}
 
     var selectionFill: NSColor {
-        tinted ? NSColor.white.withAlphaComponent(onDark ? 0.16 : 0.62) : Tokens.selectionFill(hue: hue)
+        tinted ? Tokens.Surface.raised(onDark: onDark) : Tokens.selectionFill(hue: hue)
     }
     var quietFill: NSColor {
-        tinted ? NSColor.white.withAlphaComponent(onDark ? 0.08 : 0.36) : NSColor.controlBackgroundColor.withAlphaComponent(0.55)
+        tinted ? Tokens.Surface.quiet(onDark: onDark) : NSColor.controlBackgroundColor.withAlphaComponent(0.55)
     }
     var pillFill: NSColor {
-        tinted ? NSColor.white.withAlphaComponent(onDark ? 0.10 : 0.55) : NSColor.controlBackgroundColor.withAlphaComponent(0.6)
+        tinted ? Tokens.Surface.pill(onDark: onDark) : NSColor.controlBackgroundColor.withAlphaComponent(0.6)
     }
     var hairline: NSColor {
-        tinted ? NSColor.white.withAlphaComponent(onDark ? 0.10 : 0.45) : NSColor.separatorColor.withAlphaComponent(0.4)
+        tinted ? Tokens.Surface.hairline(onDark: onDark) : NSColor.separatorColor.withAlphaComponent(0.4)
     }
 }
 
@@ -1161,9 +1161,7 @@ final class TabCell: NSTableCellView {
         label.font = .systemFont(ofSize: style.fontSize, weight: selected ? .medium : .regular)
         background.layer?.backgroundColor = selected ? style.selectionFill.cgColor
             : hovering ? style.quietFill.withAlphaComponent(style.onDark ? 0.06 : 0.22).cgColor : NSColor.clear.cgColor
-        background.layer?.shadowOpacity = selected && style.tinted && !style.onDark ? 0.08 : 0
-        background.layer?.shadowRadius = 2
-        background.layer?.shadowOffset = CGSize(width: 0, height: -1)
+        Tokens.Elevation.apply(Tokens.Elevation.raisedRow, to: background.layer, visible: selected && style.tinted && !style.onDark)
         // Sleeping: quieter icon and title, but the row itself (hover, close) stays crisp.
         alphaValue = 1
         icon.alphaValue = row.sleeping && !selected ? 0.5 : 1
@@ -1360,7 +1358,7 @@ final class DividerCell: NSTableCellView {
         super.init(frame: .zero)
         identifier = DividerCell.id
         let label = NSTextField(labelWithString: "Today")
-        label.font = .systemFont(ofSize: 11, weight: .semibold)
+        label.font = .systemFont(ofSize: 11, weight: .medium)
         label.textColor = Tokens.secondaryInk
         let line = NSBox()
         line.boxType = .separator

@@ -30,6 +30,40 @@ public enum Tokens {
         public static let paletteWidth: CGFloat = 620
     }
 
+    /// Soft, airy elevation: surfaces float on the frame with wide, faint
+    /// shadows instead of borders. Increase Contrast drops shadows for hairlines.
+    public enum Elevation {
+        public struct Shadow: Sendable { public let opacity: Float; public let radius: CGFloat; public let y: CGFloat }
+        /// The page card: a wide ambient lift.
+        public static let card = Shadow(opacity: 0.12, radius: 22, y: -6)
+        /// A selected tab: a white sheet resting just above the sidebar.
+        public static let raisedRow = Shadow(opacity: 0.09, radius: 5, y: -1.5)
+        @MainActor public static func apply(_ s: Shadow, to layer: CALayer?, visible: Bool = true) {
+            let on = visible && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            layer?.shadowOpacity = on ? s.opacity : 0
+            layer?.shadowRadius = s.radius
+            layer?.shadowOffset = CGSize(width: 0, height: s.y)
+        }
+    }
+
+    /// White-based fills over the space gradient (the tinted sidebar).
+    public enum Surface {
+        /// A selected tab or tile: near-opaque white on light frames.
+        public static func raised(onDark: Bool) -> NSColor { .white.withAlphaComponent(onDark ? 0.16 : 0.88) }
+        /// Hover and resting tiles.
+        public static func quiet(onDark: Bool) -> NSColor { .white.withAlphaComponent(onDark ? 0.08 : 0.40) }
+        /// The address pill.
+        public static func pill(onDark: Bool) -> NSColor { .white.withAlphaComponent(onDark ? 0.10 : 0.66) }
+        public static func hairline(onDark: Bool) -> NSColor { .white.withAlphaComponent(onDark ? 0.10 : 0.55) }
+        /// Light mode: how far the frame leans toward its pastel theme (1 = full colour).
+        /// Below 1 keeps the window airy; dark mode is unaffected.
+        public static let lightThemeStrength: Double = 0.72
+        /// Warm paper the light frame is mixed toward.
+        public static let lightBackdrop = ThemeColor(r: 0.975, g: 0.972, b: 0.966)
+        /// Film grain over the frame: barely there in light mode.
+        public static func grain(dark: Bool) -> Float { dark ? 0.10 : 0.09 }
+    }
+
     public enum Motion {
         public static let select: TimeInterval = 0.25
         public static let sidebarToggle: TimeInterval = 0.35
