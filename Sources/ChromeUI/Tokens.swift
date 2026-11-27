@@ -24,8 +24,8 @@ public enum Tokens {
         public static let favicon: CGFloat = 16
         public static let favoriteTile: CGFloat = 44
         public static let urlPill: CGFloat = 32
-        public static let sidebarDefault: CGFloat = 284
-        public static let sidebarMin: CGFloat = 232
+        public static let sidebarDefault: CGFloat = 248
+        public static let sidebarMin: CGFloat = 200
         /// The column of space icons down the sidebar's left edge.
         public static let spaceRail: CGFloat = 40
         /// The slim strip above the page that holds the centred address pill.

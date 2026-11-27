@@ -13,7 +13,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     var store: BrowserStore { app.store }
     var runtime: TabRuntime { app.runtime }
 
-    private let split = NSSplitViewController()
+    private let split = WideGripSplitViewController()
     private let sidebar = SidebarViewController()
     private let card = ContentCard()
     /// One card per visible tab: just `card` normally, two to four in a split.
@@ -182,8 +182,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             addressPill.widthAnchor.constraint(lessThanOrEqualToConstant: Tokens.Size.addressPillMaxWidth),
             addressPill.widthAnchor.constraint(lessThanOrEqualTo: panes.widthAnchor, constant: -24),
         ])
-        let pillWidth = addressPill.widthAnchor.constraint(equalTo: panes.widthAnchor, multiplier: 0.6)
-        pillWidth.priority = .defaultHigh
+        // 60% of the page at most, otherwise as wide as the cap allows. An equality to 0.6 × page
+        // fought the window size and the sidebar divider for a 933 pt page (window stuck, sidebar pinned at max).
+        addressPill.widthAnchor.constraint(lessThanOrEqualTo: panes.widthAnchor, multiplier: 0.6).isActive = true
+        let pillWidth = addressPill.widthAnchor.constraint(equalToConstant: Tokens.Size.addressPillMaxWidth)
+        pillWidth.priority = .defaultLow
         pillWidth.isActive = true
         contentVC.view = container
         let contentItem = NSSplitViewItem(viewController: contentVC)
@@ -191,7 +194,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
         split.addSplitViewItem(sideItem)
         split.addSplitViewItem(contentItem)
-        split.splitView.autosaveName = "VaneSplit"
+        split.splitView.autosaveName = "VaneSplit2"   // new name: widths saved under the old cap were stuck at the maximum
         // A plain root view holds the split view, so overlays (palette,
         // banners, toasts) added to contentView sit above it instead of
         // becoming split panes.
@@ -222,7 +225,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             window.setFrame(NSRect(origin: .zero, size: size), display: false)
             window.center()
         }
-        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames VaneSplit") == nil {
+        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames VaneSplit2") == nil {
             split.splitView.setPosition(Tokens.Size.sidebarDefault, ofDividerAt: 0)
         }
 
@@ -1551,4 +1554,12 @@ extension BrowserWindowController {
 /// A split view whose divider stays draggable but draws nothing.
 final class QuietSplitView: NSSplitView {
     override var dividerColor: NSColor { .clear }
+}
+
+/// The divider is an invisible 1 pt line; give it a grab zone the width of the gap before the card.
+final class WideGripSplitViewController: NSSplitViewController {
+    override func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect {
+        let rect = super.splitView(splitView, effectiveRect: proposedEffectiveRect, forDrawnRect: drawnRect, ofDividerAt: dividerIndex)
+        return rect.insetBy(dx: -5, dy: 0)
+    }
 }
