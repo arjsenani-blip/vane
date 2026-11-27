@@ -24,20 +24,23 @@ public enum Tokens {
         public static let favicon: CGFloat = 16
         public static let favoriteTile: CGFloat = 44
         public static let urlPill: CGFloat = 32
-        public static let sidebarDefault: CGFloat = 248
-        public static let sidebarMin: CGFloat = 200
+        public static let sidebarDefault: CGFloat = 284
+        public static let sidebarMin: CGFloat = 232
+        /// The column of space icons down the sidebar's left edge.
+        public static let spaceRail: CGFloat = 40
+        /// The slim strip above the page that holds the centred address pill.
+        public static let addressStrip: CGFloat = 40
+        public static let addressPill: CGFloat = 28
+        public static let addressPillMaxWidth: CGFloat = 560
         public static let sidebarMax: CGFloat = 400
         public static let paletteWidth: CGFloat = 620
     }
 
-    /// Soft, airy elevation: surfaces float on the frame with wide, faint
-    /// shadows instead of borders. Increase Contrast drops shadows for hairlines.
+    /// Flat elevation: the page card sits on the frame with a hairline and the
+    /// faintest lift. Increase Contrast drops the shadow.
     public enum Elevation {
         public struct Shadow: Sendable { public let opacity: Float; public let radius: CGFloat; public let y: CGFloat }
-        /// The page card: a wide ambient lift.
-        public static let card = Shadow(opacity: 0.12, radius: 22, y: -6)
-        /// A selected tab: a white sheet resting just above the sidebar.
-        public static let raisedRow = Shadow(opacity: 0.09, radius: 5, y: -1.5)
+        public static let card = Shadow(opacity: 0.07, radius: 6, y: -1)
         @MainActor public static func apply(_ s: Shadow, to layer: CALayer?, visible: Bool = true) {
             let on = visible && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             layer?.shadowOpacity = on ? s.opacity : 0
@@ -48,20 +51,29 @@ public enum Tokens {
 
     /// White-based fills over the space gradient (the tinted sidebar).
     public enum Surface {
-        /// A selected tab or tile: near-opaque white on light frames.
-        public static func raised(onDark: Bool) -> NSColor { .white.withAlphaComponent(onDark ? 0.16 : 0.88) }
-        /// Hover and resting tiles.
-        public static func quiet(onDark: Bool) -> NSColor { .white.withAlphaComponent(onDark ? 0.08 : 0.40) }
+        /// A selected tab or tile: a soft pastel of the space's hue (an opaque
+        /// tint on the cream frame), a translucent accent on dark frames.
+        public static func raised(onDark: Bool, hue: Double) -> NSColor {
+            let hc = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            return onDark
+                ? NSColor(calibratedHue: hue, saturation: 0.45, brightness: 0.75, alpha: hc ? 0.42 : 0.28)
+                : NSColor(calibratedHue: hue, saturation: hc ? 0.34 : 0.20, brightness: hc ? 0.94 : 0.99, alpha: 1)
+        }
+        /// Hover and resting tiles: a faint neutral wash.
+        public static func quiet(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.07) : .black.withAlphaComponent(0.045) }
         /// The address pill.
-        public static func pill(onDark: Bool) -> NSColor { .white.withAlphaComponent(onDark ? 0.10 : 0.66) }
-        public static func hairline(onDark: Bool) -> NSColor { .white.withAlphaComponent(onDark ? 0.10 : 0.55) }
-        /// Light mode: how far the frame leans toward its pastel theme (1 = full colour).
-        /// Below 1 keeps the window airy; dark mode is unaffected.
-        public static let lightThemeStrength: Double = 0.72
-        /// Warm paper the light frame is mixed toward.
-        public static let lightBackdrop = ThemeColor(r: 0.975, g: 0.972, b: 0.966)
-        /// Film grain over the frame: barely there in light mode.
-        public static func grain(dark: Bool) -> Float { dark ? 0.10 : 0.09 }
+        public static func pill(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.08) : .white.withAlphaComponent(0.78) }
+        public static func hairline(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.10) : .black.withAlphaComponent(0.08) }
+        /// Light mode: how far the frame leans toward a pastel theme (1 = full colour).
+        /// Low keeps the flat cream frame; only a hint of the space's colour shows.
+        public static let lightThemeStrength: Double = 0.16
+        /// Dark mode: how far the frame leans toward the theme from warm charcoal.
+        public static let darkThemeStrength: Double = 0.22
+        public static let darkBackdrop = ThemeColor(r: 0.118, g: 0.114, b: 0.110)
+        /// Warm cream the light frame is mixed toward.
+        public static let lightBackdrop = ThemeColor(r: 0.980, g: 0.969, b: 0.949)
+        /// Film grain over the frame: off; the frame is flat paper.
+        public static func grain(dark: Bool) -> Float { 0 }
     }
 
     public enum Motion {

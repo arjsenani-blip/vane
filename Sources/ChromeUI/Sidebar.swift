@@ -93,7 +93,7 @@ public struct SidebarStyle: Equatable {
     public init() {}
 
     var selectionFill: NSColor {
-        tinted ? Tokens.Surface.raised(onDark: onDark) : Tokens.selectionFill(hue: hue)
+        tinted ? Tokens.Surface.raised(onDark: onDark, hue: hue) : Tokens.selectionFill(hue: hue)
     }
     var quietFill: NSColor {
         tinted ? Tokens.Surface.quiet(onDark: onDark) : NSColor.controlBackgroundColor.withAlphaComponent(0.55)
@@ -188,6 +188,18 @@ public final class SidebarViewController: NSViewController {
     private let urlPill = URLPill()
     /// Anchor for popovers that belong to the address (site settings).
     public var addressPill: NSView { urlPill }
+    private var pagerTopToPill: NSLayoutConstraint!
+    private var pagerTopToNav: NSLayoutConstraint!
+
+    /// Hands the address pill to the window, which shows it centred above the page;
+    /// the tab list moves up into its place. The pill keeps its actions.
+    public func detachAddressPill() -> NSView {
+        _ = view
+        pagerTopToPill.isActive = false
+        urlPill.removeFromSuperview()
+        pagerTopToNav.isActive = true
+        return urlPill
+    }
     private let pager = PagerClipView()
     private let strip = NSView()
     private var pages: [SpacePageView] = []
@@ -231,8 +243,9 @@ public final class SidebarViewController: NSViewController {
 
         let spaceMenuHost = MenuHostView()
         spaceMenuHost.menuProvider = { [weak self] in self?.delegate?.sidebarSpaceMenu() }
-        spaceDots.spacing = 8
-        // Just the chips: the space's name is in each chip's tooltip and in Settings.
+        spaceDots.orientation = .vertical
+        spaceDots.spacing = 4
+        // Just the chips: the space's name is in each chip's tooltip and on its page.
         let spaceGroup = NSStackView(views: [spaceDots])
         spaceGroup.spacing = 8
         spaceGroup.translatesAutoresizingMaskIntoConstraints = false
@@ -263,60 +276,48 @@ public final class SidebarViewController: NSViewController {
             libraryBadge.heightAnchor.constraint(equalToConstant: 12),
             libraryBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 12),
         ])
-        // Footer: space switcher and "+" centred together.
-        let footer = NSView()
-        for v in [libraryButton, spaceMenuHost, newTab] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            footer.addSubview(v)
-        }
-        let footerRow = NSLayoutGuide()
-        footer.addLayoutGuide(footerRow)
-        NSLayoutConstraint.activate([
-            libraryButton.leadingAnchor.constraint(equalTo: footer.leadingAnchor),
-            libraryButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-            // Spaces and "+" form one row, centred as a group (the library icon is gone).
-            footerRow.leadingAnchor.constraint(equalTo: spaceMenuHost.leadingAnchor),
-            footerRow.trailingAnchor.constraint(equalTo: newTab.trailingAnchor),
-            footerRow.centerXAnchor.constraint(equalTo: footer.centerXAnchor),
-            footerRow.leadingAnchor.constraint(greaterThanOrEqualTo: footer.leadingAnchor),
-            newTab.leadingAnchor.constraint(equalTo: spaceMenuHost.trailingAnchor, constant: 12),
-            newTab.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-            spaceMenuHost.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-        ])
+        // Space rail: one icon per space down the left edge, "+" under them.
+        let rail = NSStackView(views: [spaceMenuHost, newTab, libraryButton])
+        rail.orientation = .vertical
+        rail.alignment = .centerX
+        rail.spacing = 6
+        rail.detachesHiddenViews = true
         nowPlayingView.onToggle = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarToggleMedia(id) } }
         nowPlayingView.onPiP = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarPictureInPicture(id) } }
         nowPlayingView.onOpen = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarSelect(id) } }
         nowPlayingView.isHidden = true
 
-        for v in [nav, sidebarButton, urlPill, pager, nowPlayingView, footer] as [NSView] {
+        for v in [nav, sidebarButton, urlPill, rail, pager, nowPlayingView] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             host.addSubview(v)
         }
         let pad = Tokens.Space.sidebarPadding
-        // The footer follows the safe area so it stays clear of the screen's
-        // rounded corners in full screen.
+        let column = Tokens.Size.spaceRail
+        // The rail and mini player follow the safe area so they stay clear of the
+        // screen's rounded corners in full screen.
         let safe = host.safeAreaLayoutGuide
+        pagerTopToPill = pager.topAnchor.constraint(equalTo: urlPill.bottomAnchor, constant: Tokens.Space.sectionGap)
+        pagerTopToNav = pager.topAnchor.constraint(equalTo: host.topAnchor, constant: 40)
         NSLayoutConstraint.activate([
             nav.topAnchor.constraint(equalTo: host.topAnchor, constant: 11),
             nav.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad - 4),
             // Right after the traffic lights (they end near x = 74), on their centre line.
             sidebarButton.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82),
             sidebarButton.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
+            rail.topAnchor.constraint(equalTo: host.topAnchor, constant: 44),
+            rail.centerXAnchor.constraint(equalTo: safe.leadingAnchor, constant: column / 2 + 4),
+            rail.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor, constant: -12),
             urlPill.topAnchor.constraint(equalTo: host.topAnchor, constant: 44),
-            urlPill.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: pad),
+            urlPill.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column + pad),
             urlPill.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
             urlPill.heightAnchor.constraint(equalToConstant: Tokens.Size.urlPill),
-            pager.topAnchor.constraint(equalTo: urlPill.bottomAnchor, constant: Tokens.Space.sectionGap),
-            pager.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            pagerTopToPill,
+            pager.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column),
             pager.trailingAnchor.constraint(equalTo: host.trailingAnchor),
             pager.bottomAnchor.constraint(equalTo: nowPlayingView.topAnchor, constant: -6),
-            nowPlayingView.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: pad),
+            nowPlayingView.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column + pad),
             nowPlayingView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
-            nowPlayingView.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12),
-            footer.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: pad + 6),
-            footer.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -pad - 6),
-            footer.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -14),
-            footer.heightAnchor.constraint(equalToConstant: 30),
+            nowPlayingView.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
         ])
         view = host
     }
@@ -432,8 +433,6 @@ public final class SidebarViewController: NSViewController {
         for (i, v) in spaceDots.arrangedSubviews.enumerated() where state.pages.indices.contains(i) {
             (v as? SpaceChip)?.set(page: state.pages[i], on: i == state.currentIndex, style: state.style)
         }
-        // One chip is just noise; show the name alone until there's a second space.
-        spaceDots.isHidden = count < 2
     }
 
     // MARK: Paging geometry
@@ -747,6 +746,9 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     private var delegate: SidebarDelegate? { owner?.delegate }
     private let favoritesGrid = NSStackView()   // vertical stack of rows of 4
+    /// The space's icon and name, at the top of its page so it swipes with it.
+    private let titleIcon = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
     private let table = SidebarTableView()
     private let scroll = SwipeAwareScrollView()
     private var page = SidebarState.Page(id: UUID(), name: "", theme: .from(hue: 0.48))
@@ -806,14 +808,24 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.scrollerStyle = .overlay
         scroll.horizontalScrollElasticity = .none
         scroll.automaticallyAdjustsContentInsets = false
-        for v in [favoritesGrid, scroll] as [NSView] {
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleIcon.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        for v in [titleIcon, titleLabel, favoritesGrid, scroll] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         let pad = Tokens.Space.sidebarPadding
         gridHeight = favoritesGrid.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
-            favoritesGrid.topAnchor.constraint(equalTo: topAnchor),
+            titleIcon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad + 10),
+            titleIcon.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            titleIcon.widthAnchor.constraint(equalToConstant: 16),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            titleLabel.leadingAnchor.constraint(equalTo: titleIcon.trailingAnchor, constant: 8),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -pad),
+            favoritesGrid.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 12),
             favoritesGrid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
             favoritesGrid.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad),
             gridHeight,
@@ -830,6 +842,11 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let old = page, oldStyle = style
         page = new
         style = newStyle
+        if old.name != new.name || old.icon != new.icon || oldStyle.hue != newStyle.hue || titleIcon.image == nil {
+            titleLabel.stringValue = new.name
+            titleIcon.image = NSImage.spaceIcon(new.icon, pointSize: 13)
+            titleIcon.contentTintColor = Tokens.accent(hue: newStyle.hue)
+        }
         let favoriteSelectionChanged = old.selected != new.selected
             && new.favorites.contains { $0.id == old.selected || $0.id == new.selected }
         if old.favorites != new.favorites || favoriteSelectionChanged || oldStyle != newStyle || favoritesGrid.arrangedSubviews.isEmpty != new.favorites.isEmpty {
@@ -966,6 +983,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch rows[row] {
         case .divider:
             guard let v = view as? DividerCell else { return }
+            v.label.textColor = Tokens.accent(hue: style.hue)
             let selectedIsToday = page.today.contains { $0.id == page.selected }
             v.onClear = page.today.count > (selectedIsToday ? 1 : 0)
                 ? { [weak self] in self?.delegate?.sidebarClearToday() } : nil
@@ -1161,7 +1179,6 @@ final class TabCell: NSTableCellView {
         label.font = .systemFont(ofSize: style.fontSize, weight: selected ? .medium : .regular)
         background.layer?.backgroundColor = selected ? style.selectionFill.cgColor
             : hovering ? style.quietFill.withAlphaComponent(style.onDark ? 0.06 : 0.22).cgColor : NSColor.clear.cgColor
-        Tokens.Elevation.apply(Tokens.Elevation.raisedRow, to: background.layer, visible: selected && style.tinted && !style.onDark)
         // Sleeping: quieter icon and title, but the row itself (hover, close) stays crisp.
         alphaValue = 1
         icon.alphaValue = row.sleeping && !selected ? 0.5 : 1
@@ -1354,14 +1371,14 @@ final class DividerCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("DividerCell")
     private let clear = NSButton(title: "Clear", target: nil, action: nil)
     var onClear: (() -> Void)? { didSet { clear.isHidden = onClear == nil } }
+    let label = NSTextField(labelWithString: "Today")
     init() {
         super.init(frame: .zero)
         identifier = DividerCell.id
-        let label = NSTextField(labelWithString: "Today")
-        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.font = .systemFont(ofSize: 11.5, weight: .semibold)
         label.textColor = Tokens.secondaryInk
-        let line = NSBox()
-        line.boxType = .separator
+        // A group header, not a rule: the line only spaces the Clear button.
+        let line = NSView()
         clear.isBordered = false
         clear.font = .systemFont(ofSize: 11)
         clear.contentTintColor = Tokens.secondaryInk
@@ -1426,12 +1443,14 @@ final class URLPill: NSView {
         NSLayoutConstraint.activate([
             shield.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             shield.centerYAnchor.constraint(equalTo: centerYAnchor),
-            host.leadingAnchor.constraint(equalTo: shield.trailingAnchor, constant: 8),
+            host.leadingAnchor.constraint(greaterThanOrEqualTo: shield.trailingAnchor, constant: 8),
             host.trailingAnchor.constraint(lessThanOrEqualTo: accessories.leadingAnchor, constant: -6),
             host.centerYAnchor.constraint(equalTo: centerYAnchor),
             accessories.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
             accessories.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        // Centred like a title; slides left when the host is long.
+        host.centerXAnchor.constraint(equalTo: centerXAnchor).withPriority(.defaultLow).isActive = true
         setAccessibilityRole(.button)
         setAccessibilityLabel("Address. Click to search or enter a URL.")
         toolTip = "Search or enter address (⌘L)"
@@ -1542,64 +1561,49 @@ final class FavoriteTile: NSView {
     override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
 }
 
-/// A space in the footer switcher: a small squircle of the space's gradient
-/// with its icon; the current one gets a ring.
+/// A space in the rail: its icon on a soft pastel square when current, the
+/// bare icon otherwise (a faint square on hover).
 final class SpaceChip: NSView {
     var onClick: (() -> Void)?
-    private let gradient = CAGradientLayer()
-    private let ring = CALayer()
     private let icon = NSImageView()
     private var isOn = false
-
-    /// CGColors don't follow appearance, so resolve against this view's.
-    private func updateRing() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            ring.borderColor = isOn ? NSColor.labelColor.withAlphaComponent(0.85).cgColor : NSColor.clear.cgColor
-        }
-    }
-    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateRing() }
+    private var hovering = false
+    private var hue: Double = 0.48
+    private var onDark = false
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 22).isActive = true
-        heightAnchor.constraint(equalToConstant: 22).isActive = true
-        gradient.cornerRadius = 7
-        gradient.cornerCurve = .continuous
-        gradient.startPoint = CGPoint(x: 0.5, y: 1)
-        gradient.endPoint = CGPoint(x: 0.5, y: 0)
-        ring.cornerRadius = 9
-        ring.cornerCurve = .continuous
-        ring.borderWidth = 1.5
-        layer?.addSublayer(ring)
-        layer?.addSublayer(gradient)
-        icon.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        widthAnchor.constraint(equalToConstant: 30).isActive = true
+        heightAnchor.constraint(equalToConstant: 30).isActive = true
+        layer?.cornerRadius = Tokens.Radius.tabRow
+        layer?.cornerCurve = .continuous
+        icon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
         icon.translatesAutoresizingMaskIntoConstraints = false
         addSubview(icon)
         NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: centerXAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor)])
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         setAccessibilityRole(.button)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        gradient.frame = bounds.insetBy(dx: 2, dy: 2)
-        ring.frame = bounds
-        CATransaction.commit()
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        let fill: NSColor = isOn ? Tokens.Surface.raised(onDark: onDark, hue: hue) : (hovering ? Tokens.Surface.quiet(onDark: onDark) : .clear)
+        layer?.backgroundColor = fill.cgColor
+        icon.contentTintColor = isOn ? Tokens.accent(hue: hue) : Tokens.secondaryInk
     }
+    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
 
     func set(page: SidebarState.Page, on: Bool, style: SidebarStyle) {
         let t = page.theme
-        gradient.colors = [t.top, t.bottom].map { NSColor(srgbRed: $0.r, green: $0.g, blue: $0.b, alpha: 1).cgColor }
-        let light = t.top.mixed(with: t.bottom, 0.5).luminance > 0.4
-        icon.image = NSImage.spaceIcon(page.icon, pointSize: 12)
-        icon.contentTintColor = light ? NSColor.black.withAlphaComponent(0.7) : NSColor.white.withAlphaComponent(0.9)
+        hue = t.top.mixed(with: t.bottom, 0.5).hue
+        onDark = style.onDark
+        icon.image = NSImage.spaceIcon(page.icon, pointSize: 14)
         isOn = on
-        updateRing()
-        alphaValue = on ? 1 : 0.85
+        needsDisplay = true
         toolTip = page.name
         setAccessibilityLabel(on ? "\(page.name), current space" : "Switch to \(page.name)")
     }

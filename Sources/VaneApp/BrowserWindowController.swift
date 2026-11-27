@@ -112,6 +112,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var sideItem: NSSplitViewItem!
     private var cardTopToContainer: NSLayoutConstraint!
     private var cardTopToBar: NSLayoutConstraint!
+    /// The address, centred in a slim strip above the page (sidebar layout only).
+    private var addressPill: NSView!
     /// Vertical sidebar (default) or tabs on top.
     var tabsOnTop: Bool {
         get { UserDefaults.standard.bool(forKey: "tabsOnTop") }
@@ -139,6 +141,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         window.delegate = self
 
         sidebar.delegate = self
+        // No divider line: the card floats beside the sidebar on the frame.
+        let splitView = QuietSplitView()
+        splitView.isVertical = true
+        split.splitView = splitView
         let sideItem = NSSplitViewItem(viewController: sidebar)
         self.sideItem = sideItem
         sideItem.minimumThickness = Tokens.Size.sidebarMin
@@ -166,6 +172,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         ])
         cardTopToContainer = panes.topAnchor.constraint(equalTo: container.topAnchor, constant: inset)
         cardTopToBar = panes.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 0)
+        addressPill = sidebar.detachAddressPill()
+        addressPill.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(addressPill)
+        NSLayoutConstraint.activate([
+            addressPill.centerXAnchor.constraint(equalTo: panes.centerXAnchor),
+            addressPill.topAnchor.constraint(equalTo: container.topAnchor, constant: (Tokens.Size.addressStrip - Tokens.Size.addressPill) / 2 - 1),
+            addressPill.heightAnchor.constraint(equalToConstant: Tokens.Size.addressPill),
+            addressPill.widthAnchor.constraint(lessThanOrEqualToConstant: Tokens.Size.addressPillMaxWidth),
+            addressPill.widthAnchor.constraint(lessThanOrEqualTo: panes.widthAnchor, constant: -24),
+        ])
+        let pillWidth = addressPill.widthAnchor.constraint(equalTo: panes.widthAnchor, multiplier: 0.6)
+        pillWidth.priority = .defaultHigh
+        pillWidth.isActive = true
         contentVC.view = container
         let contentItem = NSSplitViewItem(viewController: contentVC)
         contentItem.minimumThickness = 400
@@ -248,11 +267,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     /// Inset the card on the left too when there's no sidebar beside it (tabs on top, or hidden).
+    /// With the sidebar showing, the address strip sits above the card.
     private func updateCardLeading() {
         let alone = tabsOnTop || sidebarHidden
+        addressPill?.isHidden = alone
+        cardTopToContainer?.constant = alone ? CGFloat(app.appearance.cardInset) : Tokens.Size.addressStrip
         panes.superview.flatMap { container in
             container.constraints.first { $0.firstItem === panes && $0.firstAttribute == .leading }
-        }?.constant = alone ? CGFloat(app.appearance.cardInset) : 0
+        }?.constant = CGFloat(app.appearance.cardInset)
     }
 
     // MARK: Store → UI
@@ -380,6 +402,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         background.set(themes: visible.map(\.resolvedTheme), current: s.currentIndex, keepingAnimation: true)
         topBar.appearance = sidebar.view.appearance
         sidebar.apply(s)
+        // The pill left the sidebar's view tree, so it doesn't inherit its light/dark text.
+        if addressPill.appearance?.name != sidebar.view.appearance?.name { addressPill.appearance = sidebar.view.appearance }
         if peek.isShown { peekSidebar.apply(s) }
         if tabsOnTop { topBar.apply(s) }
         showSelected()
@@ -675,7 +699,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard let tab = store.selectedTab.flatMap({ runtime.tab($0.id) }), let host = tab.url?.host(), let window else { return }
         let pillVisible = !tabsOnTop && !sidebarHidden
         let anchor = pillVisible ? sidebar.addressPill : (window.contentView ?? sidebar.addressPill)
-        SiteSettingsPanel.show(host: host, from: anchor, edge: pillVisible ? .maxY : .minY) { [weak self] reload in
+        SiteSettingsPanel.show(host: host, from: anchor, edge: .minY) { [weak self] reload in
             guard let self else { return }
             let exempt = SiteSettingsStore.shared.fingerprintExempt
             if self.app.privacy.fingerprintExempt != exempt { self.app.privacy.fingerprintExempt = exempt; self.app.applyPrivacy() }
@@ -1500,4 +1524,9 @@ extension BrowserWindowController {
         extensionButtons = map
         sidebar.setExtensionButtons(buttons)
     }
+}
+
+/// A split view whose divider stays draggable but draws nothing.
+final class QuietSplitView: NSSplitView {
+    override var dividerColor: NSColor { .clear }
 }

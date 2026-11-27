@@ -25,7 +25,7 @@ public final class ContentCard: NSView {
         wantsLayer = true
         layer?.cornerRadius = Tokens.Radius.contentCard
         layer?.cornerCurve = .continuous
-        // Floats on the frame: one wide, faint ambient shadow.
+        // Sits flat on the frame: a hairline and the faintest lift.
         Tokens.Elevation.apply(Tokens.Elevation.card, to: layer)
         clip.wantsLayer = true
         clip.layer?.cornerRadius = Tokens.Radius.contentCard

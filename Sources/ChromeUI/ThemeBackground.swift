@@ -123,7 +123,7 @@ public final class ThemeBackgroundView: NSView {
 
     func resolved(_ c: ThemeColor, _ theme: SpaceTheme) -> ThemeColor {
         let dark = isDark
-        let backdrop = dark ? ThemeColor(r: 0.11, g: 0.11, b: 0.12) : Tokens.Surface.lightBackdrop
+        let backdrop = dark ? Tokens.Surface.darkBackdrop : Tokens.Surface.lightBackdrop
         var color = c
         if dark, c.brightness > 0.45 {
             // A light theme becomes a deep, still-saturated version of itself:
@@ -131,11 +131,11 @@ public final class ThemeBackgroundView: NSView {
             // instead drained the colour to grey-olive.
             color = ThemeColor(hue: c.hue, saturation: min(1, max(0.45, c.saturation * 1.15)), brightness: 0.30 + c.brightness * 0.08)
         }
-        // In dark mode the backdrop pulls colour out, so lean further toward the theme.
-        // In light mode, pastel themes get an extra paper wash to keep the frame airy;
-        // deliberately dark themes (Midnight, Forest) keep their depth.
-        let airy = c.brightness > 0.45 ? Tokens.Surface.lightThemeStrength : 1
-        return backdrop.mixed(with: color, dark ? min(1, theme.intensity + 0.2) : theme.intensity * airy)
+        // A flat cream (or warm charcoal) frame with only a hint of the space's colour.
+        // Deliberately dark themes (Midnight, Forest) keep their depth in either mode.
+        let pastel = c.brightness > 0.45
+        let strength = pastel ? (dark ? Tokens.Surface.darkThemeStrength : Tokens.Surface.lightThemeStrength) : 1
+        return backdrop.mixed(with: color, (dark ? min(1, theme.intensity + 0.2) : theme.intensity) * strength)
     }
 
     /// The colour text sits on (the gradient's middle), for choosing light or dark text.
