@@ -101,6 +101,13 @@ public struct SidebarStyle: Equatable {
     var pillFill: NSColor {
         tinted ? Tokens.Surface.pill(onDark: onDark) : NSColor.controlBackgroundColor.withAlphaComponent(0.6)
     }
+    /// Row hover: the quiet surface when tinted (its own alpha), the old faint system fill otherwise.
+    var hoverFill: NSColor {
+        tinted ? Tokens.Surface.quiet(onDark: onDark) : quietFill.withAlphaComponent(onDark ? 0.06 : 0.22)
+    }
+    var tileFill: NSColor {
+        tinted ? Tokens.Surface.tile(onDark: onDark) : NSColor.controlBackgroundColor.withAlphaComponent(0.55)
+    }
     var hairline: NSColor {
         tinted ? Tokens.Surface.hairline(onDark: onDark) : NSColor.separatorColor.withAlphaComponent(0.4)
     }
@@ -1178,7 +1185,7 @@ final class TabCell: NSTableCellView {
         label.textColor = .labelColor
         label.font = .systemFont(ofSize: style.fontSize, weight: selected ? .medium : .regular)
         background.layer?.backgroundColor = selected ? style.selectionFill.cgColor
-            : hovering ? style.quietFill.withAlphaComponent(style.onDark ? 0.06 : 0.22).cgColor : NSColor.clear.cgColor
+            : hovering ? style.hoverFill.cgColor : NSColor.clear.cgColor
         // Sleeping: quieter icon and title, but the row itself (hover, close) stays crisp.
         alphaValue = 1
         icon.alphaValue = row.sleeping && !selected ? 0.5 : 1
@@ -1290,7 +1297,7 @@ final class TabCell: NSTableCellView {
         onHover?(true)
         hovering = true
         closeButton.isHidden = (isSplitRow ? onSeparate : onClose) == nil
-        if !selected { background.layer?.backgroundColor = style.quietFill.withAlphaComponent(style.onDark ? 0.06 : 0.22).cgColor }
+        if !selected { background.layer?.backgroundColor = style.hoverFill.cgColor }
     }
     override func mouseExited(with event: NSEvent) {
         onHover?(false)
@@ -1552,9 +1559,11 @@ final class FavoriteTile: NSView {
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = (selected ? style.selectionFill : style.quietFill).cgColor
+        layer?.backgroundColor = (selected ? style.selectionFill : style.tileFill).cgColor
+        // Light tiles read on their own; a hairline only on dark, and always under Increase Contrast.
+        let edge = style.onDark || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         layer?.borderColor = style.hairline.cgColor
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = edge ? 0.5 : 0
     }
 
     override func mouseDown(with event: NSEvent) { onClick?() }

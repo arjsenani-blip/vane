@@ -61,6 +61,8 @@ public enum Tokens {
         }
         /// Hover and resting tiles: a faint neutral wash.
         public static func quiet(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.07) : .black.withAlphaComponent(0.045) }
+        /// Favorite tiles: a soft white card on the light frame, a faint lift on dark.
+        public static func tile(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.06) : .white.withAlphaComponent(0.62) }
         /// The address pill.
         public static func pill(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.08) : .white.withAlphaComponent(0.78) }
         public static func hairline(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.10) : .black.withAlphaComponent(0.08) }
