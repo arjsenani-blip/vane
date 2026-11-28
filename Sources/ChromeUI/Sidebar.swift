@@ -821,6 +821,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleIcon.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        titleIcon.isHidden = true  // the rail beside the heading already shows the space's icon
         for v in [titleIcon, titleLabel, favoritesGrid, scroll] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
@@ -832,7 +833,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             titleIcon.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             titleIcon.widthAnchor.constraint(equalToConstant: 16),
             titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            titleLabel.leadingAnchor.constraint(equalTo: titleIcon.trailingAnchor, constant: 8),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad + 10),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -pad),
             favoritesGrid.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 12),
             favoritesGrid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
@@ -1107,6 +1108,8 @@ final class TabCell: NSTableCellView {
     private let label = NSTextField(labelWithString: "")
     private let closeButton = NSButton()
     private let audio = NSImageView()
+    /// Audio + close; hidden views take no room, so titles use the whole row until hover.
+    private let trailingItems = NSStackView()
     private let background = NSView()
     private var tracking: NSTrackingArea?
     private var currentURL: URL?
@@ -1141,13 +1144,18 @@ final class TabCell: NSTableCellView {
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
         closeButton.isHidden = true
-        for v in [background, icon, label, audio, closeButton, segments] {
+        trailingItems.orientation = .horizontal
+        trailingItems.spacing = 4
+        trailingItems.detachesHiddenViews = true
+        trailingItems.addArrangedSubview(audio)
+        trailingItems.addArrangedSubview(closeButton)
+        for v in [background, icon, label, trailingItems, segments] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         NSLayoutConstraint.activate([
             segments.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
-            segments.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -2),
+            segments.trailingAnchor.constraint(equalTo: trailingItems.leadingAnchor, constant: -2),
             segments.topAnchor.constraint(equalTo: topAnchor, constant: 3),
             segments.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
         ])
@@ -1161,11 +1169,9 @@ final class TabCell: NSTableCellView {
             icon.heightAnchor.constraint(equalToConstant: Tokens.Size.favicon),
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            audio.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
-            audio.centerYAnchor.constraint(equalTo: centerYAnchor),
-            closeButton.leadingAnchor.constraint(greaterThanOrEqualTo: audio.trailingAnchor, constant: 4),
-            closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            closeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingItems.leadingAnchor, constant: -4),
+            trailingItems.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            trailingItems.centerYAnchor.constraint(equalTo: centerYAnchor),
             closeButton.widthAnchor.constraint(equalToConstant: 18),
         ])
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
