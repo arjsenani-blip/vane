@@ -56,6 +56,8 @@ final class AppServices {
             privacy.blockContent = false
             if let data = try? JSONEncoder().encode(CodablePrivacy(privacy)) { UserDefaults.standard.set(data, forKey: "privacy") }
         }
+        // The saved Light/Dark choice was only applied when changed, so every launch fell back to System.
+        applyAppearance()
     }
 
     func start() async {
