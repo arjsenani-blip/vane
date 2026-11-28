@@ -788,7 +788,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     init() {
         super.init(frame: .zero)
         favoritesGrid.orientation = .vertical
-        favoritesGrid.spacing = 8
+        favoritesGrid.spacing = 2
         favoritesGrid.alignment = .leading
         table.headerView = nil
         table.backgroundColor = .clear
@@ -861,25 +861,26 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if old.favorites != new.favorites || favoriteSelectionChanged || oldStyle != newStyle || favoritesGrid.arrangedSubviews.isEmpty != new.favorites.isEmpty {
             favoritesGrid.arrangedSubviews.forEach { $0.removeFromSuperview() }
             let favs = Array(new.favorites.prefix(12))
-            // Four to a row, like Arc; a short last row keeps tile size (spacers fill).
-            for start in stride(from: 0, to: favs.count, by: 4) {
+            // Six bare icons to a row; a short last row keeps tile size (spacers fill).
+            let perRow = 6
+            for start in stride(from: 0, to: favs.count, by: perRow) {
                 let row = NSStackView()
                 row.orientation = .horizontal
                 row.distribution = .fillEqually
-                row.spacing = 8
-                for fav in favs[start..<min(start + 4, favs.count)] {
+                row.spacing = 2
+                for fav in favs[start..<min(start + perRow, favs.count)] {
                     let tile = FavoriteTile(row: fav, selected: fav.id == new.selected, style: newStyle)
                     tile.onClick = { [weak self] in self?.delegate?.sidebarSelect(fav.id) }
                     tile.menuProvider = { [weak self] in self?.delegate?.sidebarContextMenu(for: fav.id) }
                     row.addArrangedSubview(tile)
                 }
-                while row.arrangedSubviews.count < 4 { row.addArrangedSubview(NSView()) }
+                while row.arrangedSubviews.count < perRow { row.addArrangedSubview(NSView()) }
                 row.translatesAutoresizingMaskIntoConstraints = false
                 favoritesGrid.addArrangedSubview(row)
                 row.widthAnchor.constraint(equalTo: favoritesGrid.widthAnchor).isActive = true
             }
-            let rows = CGFloat((favs.count + 3) / 4)
-            gridHeight.constant = favs.isEmpty ? 0 : rows * Tokens.Size.favoriteTile + (rows - 1) * 8 + Tokens.Space.sectionGap
+            let rows = CGFloat((favs.count + perRow - 1) / perRow)
+            gridHeight.constant = favs.isEmpty ? 0 : rows * Tokens.Size.favoriteTile + (rows - 1) * favoritesGrid.spacing + Tokens.Space.sectionGap
         }
         var items: [Item] = []
         let pinnedEntries = new.pinnedEntries.isEmpty && !new.pinned.isEmpty ? new.pinned.map { PinnedItem.tab($0) } : new.pinnedEntries
@@ -1567,14 +1568,24 @@ final class FavoriteTile: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private var hovering = false { didSet { needsDisplay = true } }
+
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = (selected ? style.selectionFill : style.tileFill).cgColor
-        // Light tiles read on their own; a hairline only on dark, and always under Increase Contrast.
-        let edge = style.onDark || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        // Bare icons at rest (twelve filled cards read as clutter); a wash on hover, pastel when selected.
+        layer?.backgroundColor = (selected ? style.selectionFill : hovering ? style.hoverFill : .clear).cgColor
+        let edge = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         layer?.borderColor = style.hairline.cgColor
         layer?.borderWidth = edge ? 0.5 : 0
     }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func mouseDown(with event: NSEvent) { onClick?() }
     override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
