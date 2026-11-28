@@ -201,6 +201,8 @@ final class ProxyEngine: @unchecked Sendable {
     /// Called on `queue` once, when the proxy falls back to system DNS.
     var onSystemDNSFallback: (@Sendable () -> Void)?
     private var sessions: [ObjectIdentifier: ProxySession] = [:]
+    private var pathMonitor: NWPathMonitor?
+    private var networkSignature: String?
     private(set) var listenPort: UInt16 = 0
     private var startContinuation: CheckedContinuation<UInt16, Error>?
 
@@ -261,6 +263,24 @@ final class ProxyEngine: @unchecked Sendable {
         log.notice("Resolver \(self.resolver.rawValue, privacy: .public) unreachable; using \(backup.rawValue, privacy: .public) for this session")
     }
 
+    /// A different network (gateway or interfaces). WebKit's tunnels to us are loopback, so it
+    /// never sees the change and keeps reusing them while their upstream legs sit dead on the old
+    /// network: pages hang until TCP gives up. Close them all so WebKit reconnects, and give the
+    /// new network a fresh try at the chosen resolver (the old one's failover doesn't apply).
+    func networkChanged(signature: String) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        defer { networkSignature = signature }
+        guard let old = networkSignature, old != signature else { return }
+        consecutiveFailures = 0
+        usingBackupResolver = false
+        usingSystemDNS = false
+        privacyContext = Self.makePrivacyContext(for: resolver)
+        let open = Array(sessions.values)
+        sessions.removeAll()
+        open.forEach { $0.close() }
+        log.notice("Network changed; closed \(open.count) proxied connections")
+    }
+
     func setEstablishmentReportHandler(_ handler: (@Sendable (NWConnection.EstablishmentReport) -> Void)?) {
         queue.sync { establishmentReportHandler = handler }
     }
@@ -311,6 +331,12 @@ final class ProxyEngine: @unchecked Sendable {
                     }
                 }
                 listener.start(queue: self.queue)
+                let monitor = NWPathMonitor()
+                monitor.pathUpdateHandler = { [weak self] path in
+                    self?.networkChanged(signature: "\(path.status) \(path.availableInterfaces.map(\.name)) \(path.gateways)")
+                }
+                monitor.start(queue: self.queue)
+                self.pathMonitor = monitor
             }
         }
     }
@@ -325,6 +351,8 @@ final class ProxyEngine: @unchecked Sendable {
         queue.async {
             self.listener?.cancel()
             self.listener = nil
+            self.pathMonitor?.cancel()
+            self.pathMonitor = nil
             self.finishStart(.failure(EncryptedDNSProxy.ProxyError.alreadyStopped))
             self.listenPort = 0
             let open = Array(self.sessions.values)

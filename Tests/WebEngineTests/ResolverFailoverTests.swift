@@ -30,6 +30,19 @@ import Testing
         #expect(engine.queue.sync { !engine.usingSystemDNS && !engine.usingBackupResolver })
     }
 
+    @Test func aNewNetworkRetriesTheChosenResolver() {
+        let engine = ProxyEngine(resolver: .quad9, expectedAuthorization: nil)
+        engine.queue.sync {
+            engine.networkChanged(signature: "home")
+            for _ in 0..<(ProxyEngine.failoverThreshold + ProxyEngine.systemFallbackThreshold) { engine.recordUpstream(success: false) }
+        }
+        #expect(engine.queue.sync { engine.usingSystemDNS })
+        engine.queue.sync { engine.networkChanged(signature: "home") }   // same network: no reset
+        #expect(engine.queue.sync { engine.usingSystemDNS })
+        engine.queue.sync { engine.networkChanged(signature: "hotspot") }
+        #expect(engine.queue.sync { !engine.usingSystemDNS && !engine.usingBackupResolver })
+    }
+
     @Test func backupsStayEncryptedAndOffHasNone() {
         #expect(ProxyEngine.backup(for: .mullvad) == .quad9)
         #expect(ProxyEngine.backup(for: .quad9) == .cloudflare)
