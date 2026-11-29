@@ -133,7 +133,8 @@ public final class ReaderView: NSView, WKNavigationDelegate {
         switch t {
         case .light: (NSColor(srgbRed: 0.992, green: 0.992, blue: 0.988, alpha: 1), "#fdfdfc", "#1d1d1f", "#6e6e73")
         case .sepia: (NSColor(srgbRed: 0.965, green: 0.937, blue: 0.886, alpha: 1), "#f6efe2", "#3b3024", "#857561")
-        case .dark: (NSColor(srgbRed: 0.110, green: 0.110, blue: 0.118, alpha: 1), "#1c1c1e", "#e5e5e7", "#98989d")
+        // Warm charcoal to sit in the warm dark frame; the cool #1c1c1e read blue-grey beside it.
+        case .dark: (NSColor(srgbRed: 0.125, green: 0.118, blue: 0.110, alpha: 1), "#201e1c", "#e8e4de", "#9d978f")
         }
     }
 
