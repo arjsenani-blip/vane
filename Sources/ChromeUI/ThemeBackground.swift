@@ -101,7 +101,11 @@ public final class ThemeBackgroundView: NSView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         guard enabled, themes.indices.contains(shown) else {
-            base.colors = [NSColor.windowBackgroundColor.cgColor, NSColor.windowBackgroundColor.cgColor]
+            // .cgColor resolves against the current drawing appearance, not this view's: do it under ours,
+            // or a Dark window with the gradient off got the light grey.
+            var plain = NSColor.windowBackgroundColor.cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance { plain = NSColor.windowBackgroundColor.cgColor }
+            base.colors = [plain, plain]
             incoming.opacity = 0
             grain.opacity = 0
             return

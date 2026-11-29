@@ -251,7 +251,7 @@ public final class SidebarViewController: NSViewController {
         let spaceMenuHost = MenuHostView()
         spaceMenuHost.menuProvider = { [weak self] in self?.delegate?.sidebarSpaceMenu() }
         spaceDots.orientation = .horizontal
-        spaceDots.spacing = 2
+        spaceDots.spacing = 6
         // Just the chips: the space's name is in each chip's tooltip and on its page.
         let spaceGroup = NSStackView(views: [spaceDots])
         spaceGroup.spacing = 8
@@ -298,7 +298,7 @@ public final class SidebarViewController: NSViewController {
             newTab.centerYAnchor.constraint(equalTo: rail.centerYAnchor),
             libraryButton.trailingAnchor.constraint(equalTo: newTab.leadingAnchor, constant: -4),
             libraryButton.centerYAnchor.constraint(equalTo: rail.centerYAnchor),
-            rail.heightAnchor.constraint(equalToConstant: 32),
+            rail.heightAnchor.constraint(equalToConstant: 40),
         ])
         nowPlayingView.onToggle = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarToggleMedia(id) } }
         nowPlayingView.onPiP = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarPictureInPicture(id) } }
@@ -1621,11 +1621,11 @@ final class SpaceChip: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 26).isActive = true
-        heightAnchor.constraint(equalToConstant: 26).isActive = true
+        widthAnchor.constraint(equalToConstant: 32).isActive = true
+        heightAnchor.constraint(equalToConstant: 32).isActive = true
         layer?.cornerRadius = Tokens.Radius.tabRow
         layer?.cornerCurve = .continuous
-        icon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
+        icon.symbolConfiguration = .init(pointSize: 16, weight: .medium)
         icon.translatesAutoresizingMaskIntoConstraints = false
         addSubview(icon)
         NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: centerXAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor)])
@@ -1647,7 +1647,7 @@ final class SpaceChip: NSView {
         let t = page.theme
         hue = t.top.mixed(with: t.bottom, 0.5).hue
         onDark = style.onDark
-        icon.image = NSImage.spaceIcon(page.icon, pointSize: 14)
+        icon.image = NSImage.spaceIcon(page.icon, pointSize: 17)
         isOn = on
         needsDisplay = true
         toolTip = page.name
