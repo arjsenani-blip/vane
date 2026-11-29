@@ -880,7 +880,8 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 row.widthAnchor.constraint(equalTo: favoritesGrid.widthAnchor).isActive = true
             }
             let rows = CGFloat((favs.count + perRow - 1) / perRow)
-            gridHeight.constant = favs.isEmpty ? 0 : rows * Tokens.Size.favoriteTile + (rows - 1) * favoritesGrid.spacing + Tokens.Space.sectionGap
+            // 4 pt + the first row's own inset mirrors the 12 pt above the grid; sectionGap left a hole below it.
+            gridHeight.constant = favs.isEmpty ? 0 : rows * Tokens.Size.favoriteTile + (rows - 1) * favoritesGrid.spacing + 4
         }
         var items: [Item] = []
         let pinnedEntries = new.pinnedEntries.isEmpty && !new.pinned.isEmpty ? new.pinned.map { PinnedItem.tab($0) } : new.pinnedEntries
@@ -937,6 +938,8 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
             let unchanged = IndexSet(integersIn: 0..<rows.count).subtracting(IndexSet(integersIn: inserted))
             table.reloadData(forRowIndexes: unchanged, columnIndexes: [0])
+            // The divider's height depends on whether it's first; inserting rows above it doesn't re-ask.
+            if let d = rows.firstIndex(of: .divider) { table.noteHeightOfRows(withIndexesChanged: [d]) }
         } else {
             table.reloadData()
         }
