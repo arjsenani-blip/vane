@@ -101,33 +101,59 @@ public final class Favicons {
 
     /// Weakly keyed by the image: an ObjectIdentifier key outlives its image,
     /// grows without bound, and hands a freed icon's answer to whichever new
-    /// image reuses the address.
+    /// image reuses the address. Value: bit 0 = dark ink, bit 1 = a grey glyph on transparency.
     private static let darkness = NSMapTable<NSImage, NSNumber>.weakToStrongObjects()
+    private static let lightened = NSMapTable<NSImage, NSImage>.weakToStrongObjects()
 
-    /// True for icons that are mostly dark ink (they need a light plate on dark
-    /// themes). The globe placeholder is tinted for both and never gets one
-    /// (it used to read as "dark" and showed as a blank white tile).
-    public static func isDark(_ image: NSImage) -> Bool {
-        if image === placeholderImage { return false }
-        if let known = darkness.object(forKey: image) { return known.boolValue }
-        var dark = false
+    /// True for icons that are mostly dark ink (they vanish on dark themes).
+    /// The globe placeholder is tinted for both and never counts.
+    public static func isDark(_ image: NSImage) -> Bool { tone(image) & 1 != 0 }
+
+    /// How a favicon should sit on a dark surface: dark grey glyphs (GitHub, X,
+    /// Notion…) are redrawn in light ink like a symbol; dark full-colour or
+    /// opaque icons keep a small light plate.
+    public static func onDark(_ image: NSImage) -> (image: NSImage, plate: Bool) {
+        let t = tone(image)
+        guard t & 1 != 0 else { return (image, false) }
+        guard t & 2 != 0 else { return (image, true) }
+        if let done = lightened.object(forKey: image) { return (done, false) }
+        let ink = NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            NSColor(white: 0.9, alpha: 1).set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        lightened.setObject(ink, forKey: image)
+        return (ink, false)
+    }
+
+    private static func tone(_ image: NSImage) -> Int {
+        if image === placeholderImage { return 0 }
+        if let known = darkness.object(forKey: image) { return known.intValue }
+        var result = 0
         if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             let w = 16, h = 16
             var px = [UInt8](repeating: 0, count: w * h * 4)
             if let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                 ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-                var lum = 0.0, weight = 0.0
+                var lum = 0.0, weight = 0.0, chroma = 0.0
                 for i in stride(from: 0, to: px.count, by: 4) where px[i + 3] > 40 {
                     let a = Double(px[i + 3]) / 255
-                    lum += (0.2126 * Double(px[i]) + 0.7152 * Double(px[i + 1]) + 0.0722 * Double(px[i + 2])) / 255 / a
+                    let r = Double(px[i]) / 255 / a, g = Double(px[i + 1]) / 255 / a, b = Double(px[i + 2]) / 255 / a
+                    lum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    chroma += max(r, g, b) - min(r, g, b)
                     weight += 1
                 }
-                dark = weight > 8 && lum / weight < 0.22
+                if weight > 8 && lum / weight < 0.22 {
+                    result = 1
+                    // Grey ink that leaves at least a fifth of the square clear: safe to recolour.
+                    if chroma / weight < 0.08 && weight < Double(w * h) * 0.8 { result |= 2 }
+                }
             }
         }
-        darkness.setObject(NSNumber(value: dark), forKey: image)
-        return dark
+        darkness.setObject(NSNumber(value: result), forKey: image)
+        return result
     }
 
     /// A neutral placeholder for sites without an icon: the system globe,

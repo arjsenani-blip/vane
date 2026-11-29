@@ -92,25 +92,14 @@ public struct SidebarStyle: Equatable {
     public var hue: Double = 0.48
     public init() {}
 
-    var selectionFill: NSColor {
-        tinted ? Tokens.Surface.raised(onDark: onDark, hue: hue) : Tokens.selectionFill(hue: hue)
-    }
-    var quietFill: NSColor {
-        tinted ? Tokens.Surface.quiet(onDark: onDark) : NSColor.controlBackgroundColor.withAlphaComponent(0.55)
-    }
-    var pillFill: NSColor {
-        tinted ? Tokens.Surface.pill(onDark: onDark) : NSColor.controlBackgroundColor.withAlphaComponent(0.6)
-    }
-    /// Row hover: the quiet surface when tinted (its own alpha), the old faint system fill otherwise.
-    var hoverFill: NSColor {
-        tinted ? Tokens.Surface.quiet(onDark: onDark) : quietFill.withAlphaComponent(onDark ? 0.06 : 0.22)
-    }
-    var tileFill: NSColor {
-        tinted ? Tokens.Surface.tile(onDark: onDark) : NSColor.controlBackgroundColor.withAlphaComponent(0.55)
-    }
-    var hairline: NSColor {
-        tinted ? Tokens.Surface.hairline(onDark: onDark) : NSColor.separatorColor.withAlphaComponent(0.4)
-    }
+    // The frame is cream / warm charcoal whether or not the space colour shows,
+    // so the same quiet surfaces work for both.
+    var selectionFill: NSColor { Tokens.Surface.raised(onDark: onDark) }
+    var quietFill: NSColor { Tokens.Surface.quiet(onDark: onDark) }
+    var pillFill: NSColor { Tokens.Surface.pill(onDark: onDark) }
+    var hoverFill: NSColor { Tokens.Surface.quiet(onDark: onDark) }
+    var tileFill: NSColor { Tokens.Surface.tile(onDark: onDark) }
+    var hairline: NSColor { Tokens.Surface.hairline(onDark: onDark) }
 }
 
 /// Media playing in a tab you're not looking at.
@@ -1004,7 +993,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch rows[row] {
         case .divider:
             guard let v = view as? DividerCell else { return }
-            v.label.textColor = Tokens.accent(hue: style.hue)
+            v.label.textColor = Tokens.secondaryInk
             let selectedIsToday = page.today.contains { $0.id == page.selected }
             v.onClear = page.today.count > (selectedIsToday ? 1 : 0)
                 ? { [weak self] in self?.delegate?.sidebarClearToday() } : nil
@@ -1205,6 +1194,7 @@ final class TabCell: NSTableCellView {
         label.font = .systemFont(ofSize: style.fontSize, weight: selected ? .medium : .regular)
         background.layer?.backgroundColor = selected ? style.selectionFill.cgColor
             : hovering ? style.hoverFill.cgColor : NSColor.clear.cgColor
+        Tokens.Elevation.apply(Tokens.Elevation.row, to: background.layer, visible: selected && !style.onDark)
         // Sleeping: quieter icon and title, but the row itself (hover, close) stays crisp.
         alphaValue = 1
         icon.alphaValue = row.sleeping && !selected ? 0.5 : 1
@@ -1269,10 +1259,10 @@ final class TabCell: NSTableCellView {
     /// Dark favicons (GitHub, X…) vanish on dark themes: give them a light plate.
     private func setIcon(_ image: NSImage) {
         // Same image and plate: skip (setting an image view's image dirties layout every time).
-        let plate = style.onDark && Favicons.isDark(image)
-        if icon.image === image, iconPlate == plate { return }
+        let (shown, plate) = style.onDark ? Favicons.onDark(image) : (image, false)
+        if icon.image === shown, iconPlate == plate { return }
         iconPlate = plate
-        icon.image = image
+        icon.image = shown
         icon.contentTintColor = nil
         icon.wantsLayer = true
         icon.layer?.backgroundColor = plate ? NSColor.white.withAlphaComponent(0.88).cgColor : nil
@@ -1371,7 +1361,7 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
 
     func configure(_ f: FolderRow, style: SidebarStyle) {
         name.stringValue = f.name
-        name.font = .systemFont(ofSize: style.fontSize, weight: .medium)
+        name.font = .systemFont(ofSize: style.fontSize)
         name.textColor = .labelColor
         if let icon = f.icon {
             glyph.image = NSImage.spaceIcon(icon, pointSize: 13)   // a symbol or an emoji
@@ -1502,7 +1492,7 @@ final class URLPill: NSView {
         host.textColor = text.isEmpty ? Tokens.secondaryInk : .labelColor
         let symbol = !secure && !text.isEmpty ? "exclamationmark.shield" : (blocker ? "checkmark.shield" : "shield")
         shield.image = NSImage(systemSymbolName: symbol, accessibilityDescription: secure ? "Secure" : "Not secure")
-        shield.contentTintColor = !secure && !text.isEmpty ? .systemOrange : (style.tinted ? .labelColor : Tokens.accent(hue: hue))
+        shield.contentTintColor = !secure && !text.isEmpty ? .systemOrange : Tokens.secondaryInk
         needsDisplay = true
     }
 
@@ -1550,8 +1540,9 @@ final class FavoriteTile: NSView {
         icon.wantsLayer = true
         icon.layer?.cornerRadius = 4
         let setIcon: (NSImage) -> Void = { image in
-            icon.image = image
-            icon.layer?.backgroundColor = style.onDark && Favicons.isDark(image) ? NSColor.white.withAlphaComponent(0.88).cgColor : nil
+            let (shown, plate) = style.onDark ? Favicons.onDark(image) : (image, false)
+            icon.image = shown
+            icon.layer?.backgroundColor = plate ? NSColor.white.withAlphaComponent(0.88).cgColor : nil
         }
         setIcon(Favicons.shared.cached(for: row.url) ?? Favicons.placeholder())
         Favicons.shared.load(for: row.url) { image in if let image { setIcon(image) } }
@@ -1590,6 +1581,7 @@ final class FavoriteTile: NSView {
     override func updateLayer() {
         // Bare icons at rest (twelve filled cards read as clutter); a wash on hover, pastel when selected.
         layer?.backgroundColor = (selected ? style.selectionFill : hovering ? style.hoverFill : .clear).cgColor
+        Tokens.Elevation.apply(Tokens.Elevation.row, to: layer, visible: selected && !style.onDark)
         let edge = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         layer?.borderColor = style.hairline.cgColor
         layer?.borderWidth = edge ? 0.5 : 0
@@ -1636,8 +1628,9 @@ final class SpaceChip: NSView {
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        let fill: NSColor = isOn ? Tokens.Surface.raised(onDark: onDark, hue: hue) : (hovering ? Tokens.Surface.quiet(onDark: onDark) : .clear)
+        let fill: NSColor = isOn ? Tokens.Surface.raised(onDark: onDark) : (hovering ? Tokens.Surface.quiet(onDark: onDark) : .clear)
         layer?.backgroundColor = fill.cgColor
+        Tokens.Elevation.apply(Tokens.Elevation.row, to: layer, visible: isOn && !onDark)
         icon.contentTintColor = isOn ? Tokens.accent(hue: hue) : Tokens.secondaryInk
     }
     override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }

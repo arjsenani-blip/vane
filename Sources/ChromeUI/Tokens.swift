@@ -40,6 +40,8 @@ public enum Tokens {
     public enum Elevation {
         public struct Shadow: Sendable { public let opacity: Float; public let radius: CGFloat; public let y: CGFloat }
         public static let card = Shadow(opacity: 0.07, radius: 6, y: -1)
+        /// A selected row or chip on the light frame.
+        public static let row = Shadow(opacity: 0.09, radius: 1.5, y: -0.5)
         @MainActor public static func apply(_ s: Shadow, to layer: CALayer?, visible: Bool = true) {
             let on = visible && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             layer?.shadowOpacity = on ? s.opacity : 0
@@ -50,13 +52,12 @@ public enum Tokens {
 
     /// White-based fills over the space gradient (the tinted sidebar).
     public enum Surface {
-        /// A selected tab or tile: a soft pastel of the space's hue (an opaque
-        /// tint on the cream frame), a translucent accent on dark frames.
-        public static func raised(onDark: Bool, hue: Double) -> NSColor {
+        /// A selected tab, tile or space: a white card lifted off the cream frame
+        /// (with `Elevation.row`), a neutral lift on dark. No hue: tinted fills
+        /// went minty on cream and muddy on charcoal; colour lives in icons.
+        public static func raised(onDark: Bool) -> NSColor {
             let hc = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            return onDark
-                ? NSColor(calibratedHue: hue, saturation: 0.45, brightness: 0.75, alpha: hc ? 0.42 : 0.28)
-                : NSColor(calibratedHue: hue, saturation: hc ? 0.34 : 0.20, brightness: hc ? 0.94 : 0.99, alpha: 1)
+            return onDark ? .white.withAlphaComponent(hc ? 0.18 : 0.10) : .white
         }
         /// Hover and resting tiles: a faint neutral wash.
         public static func quiet(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.07) : .black.withAlphaComponent(0.045) }
