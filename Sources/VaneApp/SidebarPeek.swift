@@ -95,6 +95,7 @@ final class SidebarPeek {
     func show() {
         guard let host, !isShown else { return }
         isShown = true
+        background.enabled = controller.app.appearance.tintWindow   // same frame as the window: cream/charcoal when off
         background.set(themes: [controller.windowSpace.resolvedTheme], current: 0, keepingAnimation: false)
         controller.refresh()
         controller.setTrafficLightsHidden(false)

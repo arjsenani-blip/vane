@@ -277,6 +277,7 @@ enum DebugSnapshot {
                 }
             }
             if args.contains("--reader") { services.frontController?.toggleReader() }
+            if args.contains("--find") { services.frontController?.showFind() }
             if args.contains("--split"), let c = services.frontController {
                 // Split the selected tab with the previous one (or the last two opened); --vertical stacks them,
                 // --split3 adds a third pane.

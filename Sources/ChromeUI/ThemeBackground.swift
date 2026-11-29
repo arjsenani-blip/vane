@@ -125,7 +125,11 @@ public final class ThemeBackgroundView: NSView {
     }
 
     func resolved(_ c: ThemeColor, _ theme: SpaceTheme) -> ThemeColor {
-        let dark = isDark
+        Self.frameColor(c, theme, dark: isDark)
+    }
+
+    /// One stop of the frame as the window draws it; Settings previews use the same rule.
+    nonisolated public static func frameColor(_ c: ThemeColor, _ theme: SpaceTheme, dark: Bool) -> ThemeColor {
         let backdrop = dark ? Tokens.Surface.darkBackdrop : Tokens.Surface.lightBackdrop
         var color = c
         if dark, c.brightness > 0.45 {

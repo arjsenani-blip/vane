@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import BrowserCore
+import ChromeUI
 
 // Building blocks shared by every Settings pane: page header, cards, rows,
 // sliders and colour helpers. Cards are opaque surfaces (glass stays on the
@@ -246,6 +247,8 @@ struct SettingsBadge: View {
             .font(.system(size: 10.5, weight: .semibold))
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(tint)
             .background(Capsule().fill(tint.opacity(0.14)))
     }
@@ -266,16 +269,17 @@ extension ThemeColor {
 }
 
 extension SpaceTheme {
-    /// The two stops as shown on screen: mixed over the window base by `intensity`.
+    /// The two stops exactly as the window frame draws them.
     func displayStops(dark: Bool) -> (Color, Color) {
-        let base = dark ? ThemeColor(r: 0.11, g: 0.11, b: 0.12) : ThemeColor(r: 0.96, g: 0.96, b: 0.97)
-        return (Color(base.mixed(with: top, intensity)), Color(base.mixed(with: bottom, intensity)))
+        (Color(ThemeBackgroundView.frameColor(top, self, dark: dark)),
+         Color(ThemeBackgroundView.frameColor(bottom, self, dark: dark)))
     }
 
-    /// True when text over the gradient should be dark.
+    /// True when text over the frame should be dark.
     func prefersDarkInk(dark: Bool) -> Bool {
-        let base = dark ? ThemeColor(r: 0.11, g: 0.11, b: 0.12) : ThemeColor(r: 0.96, g: 0.96, b: 0.97)
-        return effectiveMiddle(over: base).luminance > 0.45
+        let mid = ThemeBackgroundView.frameColor(top, self, dark: dark)
+            .mixed(with: ThemeBackgroundView.frameColor(bottom, self, dark: dark), 0.5)
+        return mid.luminance > 0.45
     }
 }
 
@@ -293,7 +297,8 @@ struct SpaceGradientView: View {
                 LinearGradient(colors: [a, b], startPoint: .top, endPoint: .bottom)
                 if theme.grain { GrainView(opacity: dark ? 0.10 : 0.07) }
             } else {
-                Color(nsColor: .windowBackgroundColor)
+                // Tint off: the same flat cream / warm charcoal frame as the window.
+                Color(dark ? Tokens.Surface.darkBackdrop : Tokens.Surface.lightBackdrop)
             }
         }
     }

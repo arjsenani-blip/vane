@@ -10,10 +10,10 @@ struct TabsPane: View {
         SettingsCard(title: "Tab layout", help: "Switch any time from the View menu or ⌘K.") {
             HStack(spacing: 14) {
                 SettingsChoiceTile(title: "Sidebar", selected: !model.tabsOnTop) { model.tabsOnTop = false } thumbnail: {
-                    LayoutThumbnail(onTop: false, theme: model.store.currentSpace.resolvedTheme)
+                    LayoutThumbnail(onTop: false, theme: model.store.currentSpace.resolvedTheme, tinted: model.appearance.tintWindow)
                 }
                 SettingsChoiceTile(title: "Tabs on top", selected: model.tabsOnTop) { model.tabsOnTop = true } thumbnail: {
-                    LayoutThumbnail(onTop: true, theme: model.store.currentSpace.resolvedTheme)
+                    LayoutThumbnail(onTop: true, theme: model.store.currentSpace.resolvedTheme, tinted: model.appearance.tintWindow)
                 }
             }
             .frame(maxWidth: 360)
@@ -37,6 +37,7 @@ struct TabsPane: View {
                     }
                     .labelsHidden().pickerStyle(.segmented)
                     Text("Tabs playing media, recording or with unsaved forms never sleep.").font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
                 Toggle(isOn: $model.autoGroup) {
@@ -81,12 +82,13 @@ struct TabsPane: View {
 private struct LayoutThumbnail: View {
     let onTop: Bool
     let theme: SpaceTheme
+    var tinted = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let page = scheme == .dark ? Color(white: 0.17) : Color.white
         ZStack {
-            SpaceGradientView(theme: theme)
+            SpaceGradientView(theme: theme, tinted: tinted)
             if onTop {
                 VStack(spacing: 4) {
                     HStack(spacing: 3) {

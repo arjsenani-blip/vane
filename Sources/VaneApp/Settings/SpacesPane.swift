@@ -98,7 +98,9 @@ private struct SpaceRow: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
-            SpaceGradientView(theme: space.resolvedTheme)
+            // The theme's own colours: the frame's faint wash can't tell spaces apart at 20 pt.
+            LinearGradient(colors: [Color(space.resolvedTheme.top), Color(space.resolvedTheme.bottom)],
+                           startPoint: .top, endPoint: .bottom)
                 .frame(width: 20, height: 20)
                 .clipShape(Circle())
                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))

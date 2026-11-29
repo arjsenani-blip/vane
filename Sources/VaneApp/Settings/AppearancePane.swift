@@ -19,13 +19,13 @@ struct AppearancePane: View {
                         SettingsChoiceTile(title: mode.title, selected: model.appearance.mode == mode) {
                             model.appearance.mode = mode
                         } thumbnail: {
-                            ModeThumbnail(mode: mode, theme: model.store.currentSpace.resolvedTheme)
+                            ModeThumbnail(mode: mode, theme: model.store.currentSpace.resolvedTheme, tinted: model.appearance.tintWindow)
                         }
                     }
                 }
                 Divider()
                 SettingsToggleRow(title: "Tint window with space color",
-                                  help: "Off uses the plain sidebar.",
+                                  help: "Off keeps the plain cream (or charcoal) frame.",
                                   isOn: $model.appearance.tintWindow)
             }
             SettingsCard(title: "Layout", help: "Spacing and sizes in the sidebar and around the page.", fillHeight: true) {
@@ -158,6 +158,7 @@ struct BrowserPreview: View {
 private struct ModeThumbnail: View {
     let mode: AppearanceSettings.Mode
     let theme: SpaceTheme
+    var tinted = true
 
     var body: some View {
         switch mode {
@@ -171,7 +172,7 @@ private struct ModeThumbnail: View {
     private func half(_ scheme: ColorScheme) -> some View {
         let dark = scheme == .dark
         return ZStack(alignment: .topLeading) {
-            SpaceGradientView(theme: theme).environment(\.colorScheme, scheme)
+            SpaceGradientView(theme: theme, tinted: tinted).environment(\.colorScheme, scheme)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(0..<3, id: \.self) { i in
                     Capsule().fill((dark ? Color.white : .black).opacity(0.25)).frame(width: CGFloat(18 - i * 3), height: 3)
