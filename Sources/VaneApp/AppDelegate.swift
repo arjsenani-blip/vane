@@ -11,6 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         services = AppServices()
+        // Soft launch chime (earshot startup/rise, felt piano); not for harness runs.
+        if !CommandLine.arguments.contains(where: { $0.hasPrefix("--") }) {
+            Bundle.main.url(forResource: "launch", withExtension: "m4a").flatMap { NSSound(contentsOf: $0, byReference: true) }?.play()
+        }
         NSApp.mainMenu = Menus.build(target: self)
         Task {
             await services.start()

@@ -25,6 +25,7 @@ if [ "${VANE_RELEASE:-0}" != "1" ]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleName Vane Dev" "$APP/Contents/Info.plist"
 fi
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+[ -f Resources/launch.m4a ] && cp Resources/launch.m4a "$APP/Contents/Resources/"
 
 codesign --force --sign - --entitlements Resources/Vane.entitlements --options runtime "$APP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
