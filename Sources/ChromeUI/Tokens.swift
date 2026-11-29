@@ -13,7 +13,7 @@ public enum Tokens {
     }
 
     public enum Space {
-        public static let cardInset: CGFloat = 8
+        public static let cardInset: CGFloat = 14
         public static let sidebarPadding: CGFloat = 10
         public static let tabGap: CGFloat = 2
         public static let sectionGap: CGFloat = 16
@@ -27,7 +27,6 @@ public enum Tokens {
         public static let sidebarDefault: CGFloat = 232
         public static let sidebarMin: CGFloat = 200
         /// The column of space icons down the sidebar's left edge.
-        public static let spaceRail: CGFloat = 40
         /// The slim strip above the page that holds the centred address pill.
         public static let addressStrip: CGFloat = 40
         public static let addressPill: CGFloat = 28

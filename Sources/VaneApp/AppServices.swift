@@ -24,7 +24,15 @@ final class AppServices {
     /// App-wide look (Settings → Appearance). Windows re-theme on change.
     var appearance: AppearanceSettings = {
         guard let data = UserDefaults.standard.data(forKey: "appearance"),
-              let a = try? JSONDecoder().decode(AppearanceSettings.self, from: data) else { return AppearanceSettings() }
+              var a = try? JSONDecoder().decode(AppearanceSettings.self, from: data) else { return AppearanceSettings() }
+        // One-time move from the old 8 pt default to the thicker 14 pt frame; a value the user picked stays.
+        if !UserDefaults.standard.bool(forKey: "frameInset14") {
+            UserDefaults.standard.set(true, forKey: "frameInset14")
+            if a.cardInset == 8, let moved = try? JSONEncoder().encode({ var b = a; b.cardInset = 14; return b }()) {
+                a.cardInset = 14
+                UserDefaults.standard.set(moved, forKey: "appearance")
+            }
+        }
         return a
     }() {
         didSet {

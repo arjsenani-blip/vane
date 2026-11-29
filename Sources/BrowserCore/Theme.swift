@@ -94,7 +94,7 @@ public struct AppearanceSettings: Codable, Sendable, Hashable {
     /// Sidebar text size in points.
     public var fontSize: Double = 13
     /// Gap around the page card.
-    public var cardInset: Double = 8
+    public var cardInset: Double = 14
     /// Show the space's gradient behind the window (off = plain system sidebar).
     public var tintWindow = true
     public init() {}

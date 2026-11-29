@@ -250,8 +250,8 @@ public final class SidebarViewController: NSViewController {
 
         let spaceMenuHost = MenuHostView()
         spaceMenuHost.menuProvider = { [weak self] in self?.delegate?.sidebarSpaceMenu() }
-        spaceDots.orientation = .vertical
-        spaceDots.spacing = 4
+        spaceDots.orientation = .horizontal
+        spaceDots.spacing = 2
         // Just the chips: the space's name is in each chip's tooltip and on its page.
         let spaceGroup = NSStackView(views: [spaceDots])
         spaceGroup.spacing = 8
@@ -283,12 +283,23 @@ public final class SidebarViewController: NSViewController {
             libraryBadge.heightAnchor.constraint(equalToConstant: 12),
             libraryBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 12),
         ])
-        // Space rail: one icon per space down the left edge, "+" under them.
-        let rail = NSStackView(views: [spaceMenuHost, newTab, libraryButton])
-        rail.orientation = .vertical
-        rail.alignment = .centerX
-        rail.spacing = 6
-        rail.detachesHiddenViews = true
+        // Bottom bar (Arc-style): space icons centred, "+" at the right.
+        let rail = NSView()
+        for v in [spaceMenuHost, newTab, libraryButton] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            rail.addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            spaceMenuHost.centerXAnchor.constraint(equalTo: rail.centerXAnchor),
+            spaceMenuHost.centerYAnchor.constraint(equalTo: rail.centerYAnchor),
+            spaceMenuHost.leadingAnchor.constraint(greaterThanOrEqualTo: rail.leadingAnchor),
+            spaceMenuHost.trailingAnchor.constraint(lessThanOrEqualTo: newTab.leadingAnchor, constant: -4),
+            newTab.trailingAnchor.constraint(equalTo: rail.trailingAnchor),
+            newTab.centerYAnchor.constraint(equalTo: rail.centerYAnchor),
+            libraryButton.trailingAnchor.constraint(equalTo: newTab.leadingAnchor, constant: -4),
+            libraryButton.centerYAnchor.constraint(equalTo: rail.centerYAnchor),
+            rail.heightAnchor.constraint(equalToConstant: 32),
+        ])
         nowPlayingView.onToggle = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarToggleMedia(id) } }
         nowPlayingView.onPiP = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarPictureInPicture(id) } }
         nowPlayingView.onOpen = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarSelect(id) } }
@@ -299,8 +310,7 @@ public final class SidebarViewController: NSViewController {
             host.addSubview(v)
         }
         let pad = Tokens.Space.sidebarPadding
-        let column = Tokens.Size.spaceRail
-        // The rail and mini player follow the safe area so they stay clear of the
+        // The space bar and mini player follow the safe area so they stay clear of the
         // screen's rounded corners in full screen.
         let safe = host.safeAreaLayoutGuide
         pagerTopToPill = pager.topAnchor.constraint(equalTo: urlPill.bottomAnchor, constant: Tokens.Space.sectionGap)
@@ -313,20 +323,20 @@ public final class SidebarViewController: NSViewController {
             sidebarButton.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
             // Narrow sidebars: the nav buttons never slide under the sidebar toggle (sets the real minimum width).
             nav.leadingAnchor.constraint(greaterThanOrEqualTo: sidebarButton.trailingAnchor, constant: 6),
-            rail.topAnchor.constraint(equalTo: host.topAnchor, constant: 44),
-            rail.centerXAnchor.constraint(equalTo: safe.leadingAnchor, constant: column / 2 + 4),
-            rail.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor, constant: -12),
+            rail.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: pad),
+            rail.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
+            rail.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
             urlPill.topAnchor.constraint(equalTo: host.topAnchor, constant: 44),
-            urlPill.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column + pad),
+            urlPill.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: pad),
             urlPill.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
             urlPill.heightAnchor.constraint(equalToConstant: Tokens.Size.urlPill),
             pagerTopToPill,
-            pager.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column),
+            pager.leadingAnchor.constraint(equalTo: host.leadingAnchor),
             pager.trailingAnchor.constraint(equalTo: host.trailingAnchor),
             pager.bottomAnchor.constraint(equalTo: nowPlayingView.topAnchor, constant: -6),
-            nowPlayingView.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column + pad),
+            nowPlayingView.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: pad),
             nowPlayingView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
-            nowPlayingView.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
+            nowPlayingView.bottomAnchor.constraint(equalTo: rail.topAnchor, constant: -6),
         ])
         view = host
     }
@@ -821,7 +831,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleIcon.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
-        titleIcon.isHidden = true  // the rail beside the heading already shows the space's icon
+        titleIcon.isHidden = true  // the space bar at the bottom already shows the icon
         for v in [titleIcon, titleLabel, favoritesGrid, scroll] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
@@ -1597,7 +1607,7 @@ final class FavoriteTile: NSView {
     override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
 }
 
-/// A space in the rail: its icon on a soft pastel square when current, the
+/// A space in the bottom bar: its icon on a soft pastel square when current, the
 /// bare icon otherwise (a faint square on hover).
 final class SpaceChip: NSView {
     var onClick: (() -> Void)?
@@ -1611,8 +1621,8 @@ final class SpaceChip: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 30).isActive = true
-        heightAnchor.constraint(equalToConstant: 30).isActive = true
+        widthAnchor.constraint(equalToConstant: 26).isActive = true
+        heightAnchor.constraint(equalToConstant: 26).isActive = true
         layer?.cornerRadius = Tokens.Radius.tabRow
         layer?.cornerCurve = .continuous
         icon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
