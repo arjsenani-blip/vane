@@ -112,6 +112,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var sideItem: NSSplitViewItem!
     private var cardTopToContainer: NSLayoutConstraint!
     private var cardTopToBar: NSLayoutConstraint!
+    private var addressPill: NSView!
     /// The address, centred in a slim strip above the page (sidebar layout only).
     /// Vertical sidebar (default) or tabs on top.
     var tabsOnTop: Bool {
@@ -171,6 +172,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         ])
         cardTopToContainer = panes.topAnchor.constraint(equalTo: container.topAnchor, constant: inset)
         cardTopToBar = panes.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 0)
+        // The address, full width in a slim strip above the page (sidebar layout only).
+        addressPill = sidebar.detachAddressPill()
+        addressPill.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(addressPill)
+        NSLayoutConstraint.activate([
+            addressPill.leadingAnchor.constraint(equalTo: panes.leadingAnchor),
+            addressPill.trailingAnchor.constraint(equalTo: panes.trailingAnchor),
+            addressPill.topAnchor.constraint(equalTo: container.topAnchor, constant: (Tokens.Size.addressStrip - Tokens.Size.addressPill) / 2 - 1),
+            addressPill.heightAnchor.constraint(equalToConstant: Tokens.Size.addressPill),
+        ])
         contentVC.view = container
         let contentItem = NSSplitViewItem(viewController: contentVC)
         contentItem.minimumThickness = 400
@@ -254,7 +265,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// Inset the card on the left too when there's no sidebar beside it (tabs on top, or hidden).
     private func updateCardLeading() {
-        cardTopToContainer?.constant = CGFloat(app.appearance.cardInset)
+        let alone = tabsOnTop || sidebarHidden
+        addressPill?.isHidden = alone
+        cardTopToContainer?.constant = alone ? CGFloat(app.appearance.cardInset) : Tokens.Size.addressStrip
         panes.superview.flatMap { container in
             container.constraints.first { $0.firstItem === panes && $0.firstAttribute == .leading }
         }?.constant = CGFloat(app.appearance.cardInset)
@@ -385,6 +398,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         background.set(themes: visible.map(\.resolvedTheme), current: s.currentIndex, keepingAnimation: true)
         topBar.appearance = sidebar.view.appearance
         sidebar.apply(s)
+        // The pill left the sidebar's view tree, so it doesn't inherit its light/dark text.
+        if addressPill.appearance?.name != sidebar.view.appearance?.name { addressPill.appearance = sidebar.view.appearance }
         // The pill left the sidebar's view tree, so it doesn't inherit its light/dark text.
         if peek.isShown { peekSidebar.apply(s) }
         if tabsOnTop { topBar.apply(s) }
