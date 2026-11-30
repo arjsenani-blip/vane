@@ -39,7 +39,7 @@ final class PaletteSource: PaletteDataSource {
         PaletteCommand(id: "removeSplit", title: "Remove from Split View", aliases: ["unsplit", "close pane"], shortcut: "⌃⇧−", icon: "rectangle"),
         PaletteCommand(id: "separateSplit", title: "Separate Split View", aliases: ["unsplit all", "separate tabs"], icon: "rectangle.on.rectangle"),
         PaletteCommand(id: "sleep", title: "Put Background Tabs to Sleep", aliases: ["hibernate", "memory", "free"], shortcut: "⌃⌥⌘H", icon: "moon.zzz"),
-        PaletteCommand(id: "groupBySite", title: "Group Tabs by Site", aliases: ["tidy", "organize", "auto group", "sort tabs"], icon: "square.grid.2x2"),
+        PaletteCommand(id: "groupBySite", title: "Group Tabs by Category", aliases: ["group by site", "category", "tidy", "organize", "auto group", "sort tabs"], icon: "square.grid.2x2"),
         PaletteCommand(id: "newFolder", title: "New Folder", aliases: ["folder", "group tabs"], shortcut: "⇧⌥⌘N", icon: "folder.badge.plus"),
         PaletteCommand(id: "newSpace", title: "New Space", aliases: ["profile", "container"], shortcut: "⌥⌘N", icon: "square.stack.3d.up"),
         PaletteCommand(id: "renameSpace", title: "Rename Space", aliases: ["name space"], icon: "pencil"),

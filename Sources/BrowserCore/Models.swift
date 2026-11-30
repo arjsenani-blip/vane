@@ -307,7 +307,7 @@ public extension Space {
     }
 
     /// Every tab in a folder and all of its subfolders.
-    func allTabs(inFolder folderID: UUID) -> [TabID] {
+    public func allTabs(inFolder folderID: UUID) -> [TabID] {
         ([folderID] + descendants(of: folderID)).flatMap { id in folders.first { $0.id == id }?.tabs ?? [] }
     }
 

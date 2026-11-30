@@ -143,6 +143,8 @@ public protocol SidebarDelegate: AnyObject {
     func sidebarFolderMenu(_ id: UUID) -> NSMenu?
     func sidebarMoveTab(_ tab: TabID, toFolder folder: UUID, index: Int?)
     func sidebarRenameFolder(_ id: UUID, to name: String)
+    /// The folder row's ×: close every tab in it and remove the folder.
+    func sidebarCloseFolder(_ id: UUID)
     /// Live position between two spaces (0 = `from`, 1 = `to`) for the background cross-fade;
     /// a negative fraction means "animate from `from` to `to`" (keyboard or dot switch).
     func sidebarSwipeProgress(from: Int, to: Int, fraction: Double)
@@ -1009,6 +1011,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             guard let v = view as? FolderCell else { return }
             v.configure(f, style: style)
             v.onRename = { [weak self] name in self?.delegate?.sidebarRenameFolder(f.id, to: name) }
+            v.onClose = { [weak self] in self?.delegate?.sidebarCloseFolder(f.id) }
         }
     }
 
@@ -1321,7 +1324,9 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     private let glyph = NSImageView()
     private let name = NSTextField(string: "")
     private let count = NSTextField(labelWithString: "")
+    private let closeButton = NSButton()
     var onRename: ((String) -> Void)?
+    var onClose: (() -> Void)?
 
     init() {
         super.init(frame: .zero)
@@ -1339,8 +1344,19 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         name.cell?.usesSingleLineMode = true
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         count.textColor = Tokens.tertiaryInk
-        for v in [glyph, name, count] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Group")
+        closeButton.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        closeButton.isBordered = false
+        closeButton.contentTintColor = Tokens.secondaryInk
+        closeButton.toolTip = "Close the group and its tabs (⇧⌘T reopens them)"
+        closeButton.target = self
+        closeButton.action = #selector(closeClicked)
+        closeButton.isHidden = true
+        for v in [glyph, name, count, closeButton] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
+            closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            closeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            closeButton.widthAnchor.constraint(equalToConstant: 18),
             glyph.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             glyph.centerYAnchor.constraint(equalTo: centerYAnchor),
             glyph.widthAnchor.constraint(equalToConstant: Tokens.Size.favicon),
@@ -1362,7 +1378,7 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         if let icon = f.icon {
             glyph.image = NSImage.spaceIcon(icon, pointSize: 13)   // a symbol or an emoji
         } else if f.name.contains("."), let site = Favicons.shared.cached(for: URL(string: "https://" + f.name)) {
-            glyph.image = site   // a site folder (Group Tabs by Site) wears the site's own icon
+            glyph.image = site   // a hand-named site folder wears the site's own icon
         } else {
             glyph.image = NSImage(systemSymbolName: f.expanded ? "folder.fill" : "folder", accessibilityDescription: nil)
         }
@@ -1378,6 +1394,18 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         window?.makeFirstResponder(name)
         name.currentEditor()?.selectAll(nil)
     }
+
+    @objc private func closeClicked() { onClose?() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if trackingAreas.isEmpty {
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+        }
+    }
+    // The × takes the count's place while the pointer is over the row.
+    override func mouseEntered(with event: NSEvent) { closeButton.isHidden = onClose == nil; count.isHidden = !closeButton.isHidden }
+    override func mouseExited(with event: NSEvent) { closeButton.isHidden = true; count.isHidden = false }
 
     func controlTextDidEndEditing(_ obj: Notification) {
         name.isEditable = false

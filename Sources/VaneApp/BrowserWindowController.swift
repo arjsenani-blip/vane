@@ -1113,11 +1113,11 @@ extension BrowserWindowController: SidebarDelegate {
         sidebar.beginRenamingFolder(id)
     }
 
-    /// Gathers today's tabs into one folder per site (sites with two or more tabs).
+    /// Gathers today's tabs into one folder per category (Social, Video, Code…) with two or more tabs.
     func groupTabsBySite() {
-        let moved = store.groupTodayBySite(in: windowSpace.id)
+        let moved = store.groupTodayByCategory(in: windowSpace.id)
         refresh()
-        Toast.show(moved == 0 ? "No site has two tabs open yet" : "Grouped \(moved) tabs by site", in: window)
+        Toast.show(moved == 0 ? "No category has two tabs open yet" : "Grouped \(moved) tabs by category", in: window)
     }
 
     func sidebarToggleFolder(_ id: UUID) {
@@ -1204,6 +1204,14 @@ extension BrowserWindowController: SidebarDelegate {
             }
         }
         return menu
+    }
+
+    func sidebarCloseFolder(_ id: UUID) {
+        guard let space = store.spaces.first(where: { $0.folders.contains { $0.id == id } }) else { return }
+        let tabs = space.allTabs(inFolder: id)
+        for t in tabs { closeTab(t) }   // closeTab keeps ⇧⌘T history and tells extensions
+        store.deleteFolder(id, closeTabs: true)
+        if !tabs.isEmpty { Toast.show("Closed \(tabs.count) tab\(tabs.count == 1 ? "" : "s") · ⇧⌘T reopens", in: window) }
     }
 
     func sidebarClearToday() {
