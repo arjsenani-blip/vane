@@ -1347,11 +1347,10 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Group")
         closeButton.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         closeButton.isBordered = false
-        closeButton.contentTintColor = Tokens.secondaryInk
+        closeButton.contentTintColor = Tokens.tertiaryInk
         closeButton.toolTip = "Close the group and its tabs (⇧⌘T reopens them)"
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
-        closeButton.isHidden = true
         for v in [glyph, name, count, closeButton] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
@@ -1364,7 +1363,7 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
             name.leadingAnchor.constraint(equalTo: glyph.trailingAnchor, constant: 10),
             name.centerYAnchor.constraint(equalTo: centerYAnchor),
             count.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 6),
-            count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            count.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -4),
             count.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1375,13 +1374,13 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         name.stringValue = f.name
         name.font = .systemFont(ofSize: style.fontSize)
         name.textColor = .labelColor
-        if let icon = f.icon {
-            glyph.image = NSImage.spaceIcon(icon, pointSize: 13)   // a symbol or an emoji
-        } else if f.name.contains("."), let site = Favicons.shared.cached(for: URL(string: "https://" + f.name)) {
-            glyph.image = site   // a hand-named site folder wears the site's own icon
-        } else {
-            glyph.image = NSImage(systemSymbolName: f.expanded ? "folder.fill" : "folder", accessibilityDescription: nil)
-        }
+        // Folders made before category emoji (old by-site groups, hand-made ones) borrow the
+        // emoji of their name's or their tabs' category, else a plain folder emoji.
+        let icon = f.icon
+            ?? BrowserStore.category(for: URL(string: "https://" + f.name))?.icon
+            ?? f.children.lazy.compactMap { BrowserStore.category(for: $0.url)?.icon }.first
+            ?? "📁"
+        glyph.image = NSImage.spaceIcon(icon, pointSize: 13)   // a symbol or an emoji
         // When collapsed, how many tabs it holds; when open the children speak for themselves.
         count.stringValue = f.expanded || f.children.isEmpty ? "" : "\(f.children.count)"
         toolTip = f.expanded ? "Click to collapse" : "Click to expand"
@@ -1397,15 +1396,6 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
 
     @objc private func closeClicked() { onClose?() }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if trackingAreas.isEmpty {
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
-        }
-    }
-    // The × takes the count's place while the pointer is over the row.
-    override func mouseEntered(with event: NSEvent) { closeButton.isHidden = onClose == nil; count.isHidden = !closeButton.isHidden }
-    override func mouseExited(with event: NSEvent) { closeButton.isHidden = true; count.isHidden = false }
 
     func controlTextDidEndEditing(_ obj: Notification) {
         name.isEditable = false
