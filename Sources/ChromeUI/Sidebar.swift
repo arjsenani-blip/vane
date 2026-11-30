@@ -237,7 +237,8 @@ public final class SidebarViewController: NSViewController {
 
         pager.wantsLayer = true
         pager.layer?.masksToBounds = true
-        pager.onLayout = { [weak self] in self?.layoutPages() }
+        pager.onLayout = { [weak self] in self?.layoutPages(); self?.schedulePlayerFit() }
+        nowPlayingView.onArtworkLoaded = { [weak self] in self?.schedulePlayerFit() }
         strip.wantsLayer = true
         pager.addSubview(strip)
 
@@ -332,6 +333,7 @@ public final class SidebarViewController: NSViewController {
         let old = state
         state = new
         let style = new.style
+        schedulePlayerFit()
         // Setting the appearance or an SF Symbol re-resolves the whole subtree / glyph, even
         // when nothing changed; refresh runs many times a second while pages load.
         let appearanceName: NSAppearance.Name? = style.tinted ? (style.onDark ? .darkAqua : .aqua) : nil
@@ -434,6 +436,36 @@ public final class SidebarViewController: NSViewController {
         }
         for (i, v) in spaceDots.arrangedSubviews.enumerated() where state.pages.indices.contains(i) {
             (v as? SpaceChip)?.set(page: state.pages[i], on: i == state.currentIndex, style: state.style)
+        }
+    }
+
+    // MARK: Now playing size
+
+    private var playerFitPending = false
+    /// Coalesces many state updates per second into one check after the rows settle.
+    private func schedulePlayerFit() {
+        guard !playerFitPending else { return }
+        playerFitPending = true
+        DispatchQueue.main.async { [weak self] in
+            self?.playerFitPending = false
+            self?.fitPlayer()
+        }
+    }
+
+    /// Big artwork when the tab list leaves room for it; the compact row when the tabs need the space.
+    private func fitPlayer() {
+        guard !swiping, !nowPlayingView.isHidden, pages.indices.contains(displayedIndex) else { return }
+        let free = pager.bounds.height - pages[displayedIndex].contentHeight
+        let art = nowPlayingView.artHeight(forWidth: nowPlayingView.bounds.width)
+        // Hysteresis: open only with room to spare, close only once rows would be covered.
+        let expand = nowPlayingView.isExpanded ? free >= 8 : free - art >= 32
+        guard expand != nowPlayingView.isExpanded, art > 0 || !expand else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = Tokens.Motion.duration(0.28)
+            ctx.allowsImplicitAnimation = true
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            nowPlayingView.setExpanded(expand)
+            view.layoutSubtreeIfNeeded()
         }
     }
 
@@ -743,6 +775,11 @@ final class PagerClipView: NSView {
 @MainActor
 final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     weak var owner: SidebarViewController?
+    /// Height the heading, favorites and rows actually use (the rest of the page is empty).
+    var contentHeight: CGFloat {
+        let rowsHeight = table.numberOfRows > 0 ? table.rect(ofRow: table.numberOfRows - 1).maxY : 0
+        return bounds.height - scroll.frame.height + rowsHeight
+    }
     var onSwipeBegan: ((NSEvent) -> Bool)? {
         didSet { scroll.onSwipeBegan = onSwipeBegan }
     }
@@ -1706,6 +1743,15 @@ final class NowPlayingStrip: NSView {
     private let title = NSTextField(labelWithString: "")
     private let host = NSTextField(labelWithString: "")
     private var lastArtwork: URL?
+    /// Large album art or video thumbnail, shown when the sidebar has room.
+    private let art = NSImageView()
+    private var artImage: NSImage?
+    private var hasVideo = false
+    private var artHeightConstraint: NSLayoutConstraint!
+    private var artTopConstraint: NSLayoutConstraint!
+    private(set) var isExpanded = false
+    /// Artwork arrives after the strip is shown; the sidebar re-checks the room then.
+    var onArtworkLoaded: (() -> Void)?
     private let play = SidebarViewController.iconButton("pause.fill", "Pause")
     private let pip = SidebarViewController.iconButton("pip.enter", "Picture in Picture")
     private var style = SidebarStyle()
@@ -1734,12 +1780,25 @@ final class NowPlayingStrip: NSView {
         row.spacing = 8
         row.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 8)
         row.translatesAutoresizingMaskIntoConstraints = false
+        art.wantsLayer = true
+        art.layer?.cornerRadius = Tokens.Radius.tile - 4
+        art.layer?.cornerCurve = .continuous
+        art.layer?.masksToBounds = true
+        art.imageScaling = .scaleAxesIndependently
+        art.alphaValue = 0
+        art.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(art)
         addSubview(row)
+        artHeightConstraint = art.heightAnchor.constraint(equalToConstant: 0)
+        artTopConstraint = art.topAnchor.constraint(equalTo: topAnchor, constant: 0)
         NSLayoutConstraint.activate([
+            artTopConstraint, artHeightConstraint,
+            art.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            art.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.topAnchor.constraint(equalTo: topAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor),
+            row.topAnchor.constraint(equalTo: art.bottomAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor),
+            row.heightAnchor.constraint(equalToConstant: 50),
             icon.widthAnchor.constraint(equalToConstant: 30), icon.heightAnchor.constraint(equalToConstant: 30),
-            heightAnchor.constraint(equalToConstant: 50),
         ])
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1749,8 +1808,28 @@ final class NowPlayingStrip: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Square for music, 16:9 for video; 0 when there's no artwork to show.
+    func artHeight(forWidth width: CGFloat) -> CGFloat {
+        guard let artImage, width > 16 else { return 0 }
+        let w = width - 16
+        let videoLike = hasVideo || artImage.size.width > artImage.size.height * 1.2
+        return (videoLike ? w * 9 / 16 : w).rounded()
+    }
+
+    /// Call inside an animation group; the caller lays out.
+    func setExpanded(_ on: Bool) {
+        isExpanded = on
+        artHeightConstraint.constant = on ? artHeight(forWidth: bounds.width) : 0
+        artTopConstraint.constant = on ? 8 : 0
+        art.animator().alphaValue = on ? 1 : 0
+        icon.isHidden = on   // the big art replaces the thumbnail; the stack closes the gap
+        setAccessibilityLabel(on ? "Now playing, with artwork" : "Now playing")
+    }
+
     func update(_ np: NowPlaying, style: SidebarStyle) {
         self.style = style
+        hasVideo = np.hasVideo
+        if np.artwork == nil { artImage = nil; art.image = nil }
         title.stringValue = np.title
         host.stringValue = np.artist.isEmpty ? (np.url?.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "") : np.artist
         icon.image = Favicons.shared.cached(for: np.url) ?? Favicons.placeholder()
@@ -1761,6 +1840,10 @@ final class NowPlayingStrip: NSView {
                 guard let self, let image, self.lastArtwork == wanted else { return }
                 self.icon.image = image
                 self.icon.imageScaling = .scaleAxesIndependently
+                self.artImage = image
+                self.art.image = image
+                if self.isExpanded { self.artHeightConstraint.constant = self.artHeight(forWidth: self.bounds.width) }
+                self.onArtworkLoaded?()
             }
         }
         lastArtwork = np.artwork
