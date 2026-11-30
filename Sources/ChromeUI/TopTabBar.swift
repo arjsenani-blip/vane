@@ -71,7 +71,7 @@ public final class TopTabBar: NSView {
         let old = state
         state = new
         back.isEnabled = new.canGoBack
-        downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.neon(from: new.current?.theme.bottom ?? ThemeColor(r: 1, g: 0, b: 0)))
+        downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.downloadIndicator)
         if downloadsButton.isHidden == new.downloadsShown { downloadsButton.isHidden = !new.downloadsShown }
         forward.isEnabled = new.canGoForward
         reload.image = NSImage(systemSymbolName: new.isLoading ? "xmark" : "arrow.clockwise", accessibilityDescription: new.isLoading ? "Stop" : "Reload")

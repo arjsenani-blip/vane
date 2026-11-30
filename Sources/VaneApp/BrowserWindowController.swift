@@ -1306,7 +1306,7 @@ extension BrowserWindowController: SidebarDelegate {
         refresh()
         view?.superview?.layoutSubtreeIfNeeded()
         guard let anchor = view ?? visibleDownloadsButton else { openLibrary(tab: .downloads); return }
-        downloadsPopover.toggle(relativeTo: anchor, actions: self, neon: Tokens.neon(from: store.currentSpace.resolvedTheme.bottom))
+        downloadsPopover.toggle(relativeTo: anchor, actions: self, neon: Tokens.downloadIndicator)
     }
 
     /// A download began in this window: show the button, fly the file into it, then open the list (as Dia does).
@@ -1318,7 +1318,7 @@ extension BrowserWindowController: SidebarDelegate {
         guard let window, window.isVisible, let button = visibleDownloadsButton, let content = window.contentView else { return }
         let openList = { [weak self, weak button] in
             guard let self, let button, self.window?.isKeyWindow == true, !self.downloadsPopover.isShown else { return }
-            self.downloadsPopover.show(relativeTo: button, actions: self, neon: Tokens.neon(from: self.store.currentSpace.resolvedTheme.bottom))
+            self.downloadsPopover.show(relativeTo: button, actions: self, neon: Tokens.downloadIndicator)
         }
         guard !Tokens.Motion.reduceMotion else { button.bump(); openList(); return }
         // A click-through overlay above everything carries the flying icon.

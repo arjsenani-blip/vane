@@ -372,7 +372,7 @@ public final class SidebarViewController: NSViewController {
             }
             railAbovePlayer?.isActive = new.nowPlaying != nil
         }
-        downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.neon(from: new.current?.theme.bottom ?? ThemeColor(r: 1, g: 0, b: 0)))
+        downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.downloadIndicator)
         if downloadsButton.isHidden == new.downloadsShown {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = Tokens.Motion.duration(0.2)

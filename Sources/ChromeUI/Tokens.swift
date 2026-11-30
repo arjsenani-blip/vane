@@ -111,6 +111,9 @@ public enum Tokens {
     /// One accent for every space (purple), whatever its background theme.
     public static let accentHue: Double = 0.76
 
+    /// Download ring, check and popover bars: the accent purple, toned down from full neon.
+    public static let downloadIndicator = NSColor(calibratedHue: accentHue, saturation: 0.55, brightness: 0.82, alpha: 1)
+
     public static func accent(hue: Double) -> NSColor {
         NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
