@@ -361,7 +361,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         s.currentIndex = visible.firstIndex { $0.id == space.id } ?? 0
         let active = DownloadCenter.shared.active
         s.activeDownloads = active.count
-        s.downloadsShown = !active.isEmpty  // only while downloading; ⌘⇧J opens Downloads any time
+        s.downloadsShown = true  // always in the toolbar; a ring shows progress while downloading
         if !active.isEmpty {
             let total = active.reduce(Int64(0)) { $0 + max(0, $1.totalBytes) }
             let done = active.reduce(0.0) { $0 + $1.fractionCompleted * Double(max(0, $1.totalBytes)) }
@@ -379,7 +379,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             : window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         style.fontSize = CGFloat(a.fontSize)
         style.rowHeight = CGFloat(a.rowHeight)
-        style.hue = space.accentHue
+        style.hue = Tokens.accentHue
         s.style = style
 
         if let live {
@@ -395,7 +395,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             if (!live.isLoading && live.progress >= 1) || live.committedSinceWake.map({ Date().timeIntervalSince($0) > 0.4 }) == true {
                 focusCard.dismissSnapshot()
             }
-            panes.accentHue = space.accentHue
+            panes.accentHue = Tokens.accentHue
         }
         background.set(themes: visible.map(\.resolvedTheme), current: s.currentIndex, keepingAnimation: true)
         topBar.appearance = sidebar.view.appearance
@@ -592,7 +592,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             self?.pendingSplitWith = nil
             self?.focusPageIfNothingFocused()
         }
-        palette.show(in: window, over: card, dataSource: source, initialText: initial, hue: windowSpace.accentHue)
+        palette.show(in: window, over: card, dataSource: source, initialText: initial, hue: Tokens.accentHue)
     }
 
     func debugSetPaletteQuery(_ q: String) { palette.model.query = q }
@@ -1252,7 +1252,7 @@ extension BrowserWindowController: SidebarDelegate {
     }
 
     func openLibrary(from view: NSView? = nil, tab: LibraryModel.Tab? = nil) {
-        library.model.accentHue = store.currentSpace.accentHue
+        library.model.accentHue = Tokens.accentHue
         library.model.items = DownloadCenter.shared.items.map(ChromeUI.LibraryItem.init)
         guard let anchor = view ?? sidebar.view.window.flatMap({ _ in sidebar.view }) else { return }
         library.toggle(relativeTo: anchor, actions: self, tab: tab)

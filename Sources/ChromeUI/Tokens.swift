@@ -103,6 +103,9 @@ public enum Tokens {
         return NSColor(calibratedHue: hue, saturation: 0.95, brightness: 1, alpha: 1)
     }
 
+    /// One accent for every space (purple), whatever its background theme.
+    public static let accentHue: Double = 0.76
+
     public static func accent(hue: Double) -> NSColor {
         NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

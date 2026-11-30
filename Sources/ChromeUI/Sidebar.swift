@@ -62,7 +62,7 @@ public struct SidebarState: Equatable {
     public var today: [Row] { current?.today ?? [] }
     public var selected: TabID? { current?.selected }
     public var spaceName: String { current?.name ?? "" }
-    public var accentHue: Double { current.map { $0.theme.top.mixed(with: $0.theme.bottom, 0.5).hue } ?? 0.48 }
+    public var accentHue: Double { Tokens.accentHue }
 }
 
 public struct FolderRow: Equatable {
@@ -1649,8 +1649,7 @@ final class SpaceChip: NSView {
     override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
 
     func set(page: SidebarState.Page, on: Bool, style: SidebarStyle) {
-        let t = page.theme
-        hue = t.top.mixed(with: t.bottom, 0.5).hue
+        hue = Tokens.accentHue
         onDark = style.onDark
         icon.image = NSImage.spaceIcon(page.icon, pointSize: 17)
         isOn = on
