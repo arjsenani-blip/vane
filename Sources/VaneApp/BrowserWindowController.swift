@@ -1214,11 +1214,25 @@ extension BrowserWindowController: SidebarDelegate {
         if !tabs.isEmpty { Toast.show("Closed \(tabs.count) tab\(tabs.count == 1 ? "" : "s") · ⇧⌘T reopens", in: window) }
     }
 
+    /// The heading's "Clear": every group (closed, ⇧⌘T reopens) and every Today tab (archived,
+    /// searchable in ⌘K). The tab you're on stays, moved to Today; favorites and loose pinned tabs stay.
     func sidebarClearToday() {
         let space = windowSpace
+        if let sel = space.selected, space.folders.contains(where: { $0.tabs.contains(sel) }) {
+            store.removeFromFolder(sel)
+            store.move(sel, to: .today)
+        }
+        var closed = 0
+        for f in windowSpace.folders where f.parentID == nil {
+            let tabs = windowSpace.allTabs(inFolder: f.id)
+            for t in tabs { closeTab(t) }   // keeps ⇧⌘T history and tells extensions
+            store.deleteFolder(f.id, closeTabs: true)
+            closed += tabs.count
+        }
         let removed = store.clearToday(in: space.id)
         for id in removed { runtime.discard(id) }
-        if !removed.isEmpty { Toast.show("Cleared \(removed.count) tab\(removed.count == 1 ? "" : "s") · find them in ⌘K", in: window) }
+        let n = closed + removed.count
+        if n > 0 { Toast.show("Cleared \(n) tab\(n == 1 ? "" : "s") · ⇧⌘T or ⌘K brings them back", in: window) }
     }
 
     func sidebarToggleMedia(_ id: TabID) { runtime.tab(id)?.togglePlayback() }

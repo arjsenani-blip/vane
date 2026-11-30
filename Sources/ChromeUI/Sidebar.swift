@@ -751,6 +751,8 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// The space's icon and name, at the top of its page so it swipes with it.
     private let titleIcon = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
+    /// Clears every group and Today tab; at the top so it reads as "clear the space".
+    private let clearAll = NSButton(title: "Clear", target: nil, action: nil)
     private let table = SidebarTableView()
     private let scroll = SwipeAwareScrollView()
     private var page = SidebarState.Page(id: UUID(), name: "", theme: .from(hue: 0.48))
@@ -815,7 +817,14 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleIcon.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
         titleIcon.isHidden = true  // the rail beside the heading already shows the icon
-        for v in [titleIcon, titleLabel, favoritesGrid, scroll] as [NSView] {
+        clearAll.isBordered = false
+        clearAll.font = .systemFont(ofSize: 11.5)
+        clearAll.contentTintColor = Tokens.secondaryInk
+        clearAll.target = self
+        clearAll.action = #selector(clearAllTapped)
+        clearAll.toolTip = "Close every group and Today tab (⇧⌘T or ⌘K brings them back)"
+        clearAll.isHidden = true
+        for v in [titleIcon, titleLabel, clearAll, favoritesGrid, scroll] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -827,7 +836,9 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             titleIcon.widthAnchor.constraint(equalToConstant: 16),
             titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad + 10),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -pad),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: clearAll.leadingAnchor, constant: -6),
+            clearAll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad - 6),
+            clearAll.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             favoritesGrid.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 12),
             favoritesGrid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
             favoritesGrid.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad),
@@ -841,10 +852,15 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    @objc private func clearAllTapped() { delegate?.sidebarClearToday() }
+
     func apply(_ new: SidebarState.Page, style newStyle: SidebarStyle) {
         let old = page, oldStyle = style
         page = new
         style = newStyle
+        // Shown when there's something besides the tab you're on: a group, or another Today tab.
+        let hasGroup = new.pinnedEntries.contains { if case .folder = $0 { true } else { false } }
+        clearAll.isHidden = !(hasGroup || new.today.contains { $0.id != new.selected })
         if old.name != new.name || old.icon != new.icon || oldStyle.hue != newStyle.hue || titleIcon.image == nil {
             // "homepages 🏠": the space's emoji rides after its name.
             titleLabel.stringValue = NSImage.spaceEmoji(new.icon).map { new.name + " " + $0 } ?? new.name
@@ -992,9 +1008,6 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         case .divider:
             guard let v = view as? DividerCell else { return }
             v.label.textColor = Tokens.accent(hue: style.hue)  // section heading in the space colour
-            let selectedIsToday = page.today.contains { $0.id == page.selected }
-            v.onClear = page.today.count > (selectedIsToday ? 1 : 0)
-                ? { [weak self] in self?.delegate?.sidebarClearToday() } : nil
         case .newTab:
             (view as? TabCell)?.configureNewTab(style: style)
         case .tab(let r, _), .child(let r, _):
@@ -1407,37 +1420,21 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
 
 final class DividerCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("DividerCell")
-    private let clear = NSButton(title: "Clear", target: nil, action: nil)
-    var onClear: (() -> Void)? { didSet { clear.isHidden = onClear == nil } }
     let label = NSTextField(labelWithString: "Today")
     init() {
         super.init(frame: .zero)
         identifier = DividerCell.id
         label.font = .systemFont(ofSize: 11.5, weight: .semibold)
         label.textColor = Tokens.secondaryInk
-        // A group header, not a rule: the line only spaces the Clear button.
-        let line = NSView()
-        clear.isBordered = false
-        clear.font = .systemFont(ofSize: 11)
-        clear.contentTintColor = Tokens.secondaryInk
-        clear.target = self
-        clear.action = #selector(clearTapped)
-        clear.toolTip = "Archive today's tabs (they stay searchable in ⌘K)"
-        clear.isHidden = true
-        for v in [label, line, clear] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        // A group header, not a rule; "Clear" lives on the space heading.
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-            line.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
-            line.centerYAnchor.constraint(equalTo: label.centerYAnchor),
-            clear.leadingAnchor.constraint(equalTo: line.trailingAnchor, constant: 6),
-            clear.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            clear.centerYAnchor.constraint(equalTo: label.centerYAnchor),
         ])
-        line.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).withPriority(.defaultLow).isActive = true
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc private func clearTapped() { onClear?() }
 }
 
 /// The compact address: shield, host, then pinned extension buttons at the
