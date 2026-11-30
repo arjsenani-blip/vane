@@ -128,8 +128,9 @@ public struct Space: Codable, Sendable, Identifiable, Equatable {
     }
     /// Notion-style page icons offered beside the symbols for spaces and folders.
     public static let emoji = ["📁", "⭐️", "📌", "📚", "💼", "🧪", "🎨", "💡", "📅", "🎵", "✈️", "🏠", "📝", "🛒", "🎮", "🌱"]
-    public static let icons = ["house", "briefcase", "flask", "book.closed", "paintpalette", "gamecontroller",
-                               "music.note", "airplane", "leaf", "graduationcap", "cart", "heart"]
+    /// Default space icons, handed out by position. Older spaces may still hold SF Symbol names;
+    /// `NSImage.spaceIcon` draws those as the matching emoji.
+    public static let icons = ["🏠", "🔥", "✏️", "💬", "🏝️", "💼", "🧪", "📚", "🎨", "🎮", "🎵", "🌱"]
 
     public init(
         id: UUID = UUID(),

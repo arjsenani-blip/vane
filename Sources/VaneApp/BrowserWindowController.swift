@@ -342,7 +342,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 return first
             }
             var page = SidebarState.Page(id: sp.id, name: sp.name, theme: sp.resolvedTheme)
-            page.icon = sp.icon ?? (isPrivateWindow ? "eye.slash" : Space.icons[(visible.firstIndex { $0.id == sp.id } ?? 0) % Space.icons.count])
+            page.icon = sp.icon ?? (isPrivateWindow ? "🕶️" : Space.icons[(visible.firstIndex { $0.id == sp.id } ?? 0) % Space.icons.count])
             page.favorites = sp.favorites.compactMap(row)
             page.pinned = sp.pinned.compactMap(row)
             page.pinnedEntries = sp.pinnedEntries.compactMap { item -> PinnedItem? in
@@ -1014,17 +1014,7 @@ extension BrowserWindowController: SidebarDelegate {
         menu.addItem(colors)
         let iconItem = NSMenuItem(title: "Icon", action: nil, keyEquivalent: "")
         let iconMenu = NSMenu()
-        for symbol in Space.icons {
-            let item = ClosureMenuItem(title: symbol.replacingOccurrences(of: ".", with: " ").capitalized) { [weak self] in
-                guard let self else { return }
-                self.store.setIcon(symbol, for: self.windowSpace.id)
-            }
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            item.state = windowSpace.icon == symbol ? .on : .off
-            iconMenu.addItem(item)
-        }
-        iconMenu.addItem(.separator())
-        for emoji in Space.emoji {
+        for emoji in Space.icons + Space.emoji.filter({ !Space.icons.contains($0) }) {
             let item = ClosureMenuItem(title: emoji) { [weak self] in
                 guard let self else { return }
                 self.store.setIcon(emoji, for: self.windowSpace.id)

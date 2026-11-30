@@ -26,7 +26,7 @@ public struct SidebarState: Equatable {
         public var id: UUID
         public var name: String
         public var theme: SpaceTheme
-        public var icon: String = "house"
+        public var icon: String = "🏠"
         /// Pinned section in display order: loose tabs and folders.
         public var pinnedEntries: [PinnedItem] = []
         public var favorites: [Row] = []
@@ -808,7 +808,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.scrollerStyle = .overlay
         scroll.horizontalScrollElasticity = .none
         scroll.automaticallyAdjustsContentInsets = false
-        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 15, weight: .medium)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleIcon.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
@@ -844,7 +844,8 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         page = new
         style = newStyle
         if old.name != new.name || old.icon != new.icon || oldStyle.hue != newStyle.hue || titleIcon.image == nil {
-            titleLabel.stringValue = new.name
+            // "homepages 🏠": the space's emoji rides after its name.
+            titleLabel.stringValue = NSImage.spaceEmoji(new.icon).map { new.name + " " + $0 } ?? new.name
             titleIcon.image = NSImage.spaceIcon(new.icon, pointSize: 13)
             titleIcon.contentTintColor = Tokens.accent(hue: newStyle.hue)
         }
@@ -1446,7 +1447,7 @@ final class URLPill: NSView {
     private let accessories = NSStackView()
     private var style = SidebarStyle()
     /// Set when the pill sits in the strip above the page: a pastel wash, no edge.
-    var wide = false { didSet { layer?.cornerRadius = wide ? Tokens.Radius.tabRow : Tokens.Radius.tile; needsDisplay = true } }
+    var wide = false { didSet { layer?.cornerRadius = wide ? Tokens.Radius.control : Tokens.Radius.tile; needsDisplay = true } }
 
     init() {
         super.init(frame: .zero)
@@ -1848,8 +1849,22 @@ final class SplitSegmentView: NSView {
 public extension NSImage {
     /// A space's icon: an SF Symbol name, or an emoji (Arc spaces often use
     /// one) drawn as a full-colour image of the same optical size.
+    /// SF Symbol names older spaces were given, drawn as emoji like the rest.
+    private static let symbolEmoji = [
+        "house": "🏠", "briefcase": "💼", "flask": "🧪", "book.closed": "📕", "paintpalette": "🎨",
+        "gamecontroller": "🎮", "music.note": "🎵", "airplane": "✈️", "leaf": "🌱", "graduationcap": "🎓",
+        "cart": "🛒", "heart": "❤️", "eye.slash": "🕶️",
+    ]
+
+    /// The icon as emoji text, or nil when it is an SF Symbol with no emoji twin.
+    static func spaceEmoji(_ name: String) -> String? {
+        let name = symbolEmoji[name] ?? name
+        return name.isEmpty || name.unicodeScalars.allSatisfy(\.isASCII) ? nil : name
+    }
+
     static func spaceIcon(_ name: String, pointSize: CGFloat) -> NSImage? {
-        if let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil) { return symbol }
+        let name = spaceEmoji(name) ?? name
+        if spaceEmoji(name) == nil, let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil) { return symbol }
         guard !name.isEmpty else { return nil }
         let font = NSFont.systemFont(ofSize: pointSize)
         let text = NSAttributedString(string: name, attributes: [.font: font])

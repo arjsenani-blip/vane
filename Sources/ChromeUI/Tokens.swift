@@ -29,8 +29,8 @@ public enum Tokens {
         /// The column of space icons down the sidebar's left edge.
         public static let spaceRail: CGFloat = 44
         /// The slim strip above the page that holds the centred address pill.
-        public static let addressStrip: CGFloat = 40
-        public static let addressPill: CGFloat = 28
+        public static let addressStrip: CGFloat = 36
+        public static let addressPill: CGFloat = 26
         public static let addressPillMaxWidth: CGFloat = 560
         public static let sidebarMax: CGFloat = 400
         public static let paletteWidth: CGFloat = 620
@@ -69,9 +69,9 @@ public enum Tokens {
         public static func hairline(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.10) : .black.withAlphaComponent(0.08) }
         /// Light mode: how far the frame leans toward a pastel theme (1 = full colour).
         /// Low keeps the flat cream frame; only a hint of the space's colour shows.
-        public static let lightThemeStrength: Double = 0.16
+        public static let lightThemeStrength: Double = 0.05
         /// Dark mode: how far the frame leans toward the theme from warm charcoal.
-        public static let darkThemeStrength: Double = 0.22
+        public static let darkThemeStrength: Double = 0.10
         public static let darkBackdrop = ThemeColor(r: 0.118, g: 0.114, b: 0.110)
         /// Warm cream the light frame is mixed toward.
         public static let lightBackdrop = ThemeColor(r: 0.980, g: 0.969, b: 0.949)

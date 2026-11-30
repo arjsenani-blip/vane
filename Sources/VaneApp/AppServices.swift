@@ -25,13 +25,14 @@ final class AppServices {
     var appearance: AppearanceSettings = {
         guard let data = UserDefaults.standard.data(forKey: "appearance"),
               var a = try? JSONDecoder().decode(AppearanceSettings.self, from: data) else { return AppearanceSettings() }
-        // One-time move from the old 8 pt default to the thicker 14 pt frame; a value the user picked stays.
-        if !UserDefaults.standard.bool(forKey: "frameInset14") {
-            UserDefaults.standard.set(true, forKey: "frameInset14")
-            if a.cardInset == 8, let moved = try? JSONEncoder().encode({ var b = a; b.cardInset = 14; return b }()) {
-                a.cardInset = 14
-                UserDefaults.standard.set(moved, forKey: "appearance")
-            }
+        // One-time move to the slim frame (8 pt inset, 8 pt radius, 12.5 pt text); values the user picked stay.
+        if !UserDefaults.standard.bool(forKey: "slimFrame8") {
+            UserDefaults.standard.set(true, forKey: "slimFrame8")
+            let before = a
+            if a.cardInset == 14 { a.cardInset = 8 }
+            if a.cornerRadius == 12 { a.cornerRadius = 8 }
+            if a.fontSize == 13 { a.fontSize = 12.5 }
+            if a != before, let moved = try? JSONEncoder().encode(a) { UserDefaults.standard.set(moved, forKey: "appearance") }
         }
         return a
     }() {
