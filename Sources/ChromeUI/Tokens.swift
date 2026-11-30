@@ -72,7 +72,8 @@ public enum Tokens {
         public static let lightThemeStrength: Double = 0.05
         /// Dark mode: how far the frame leans toward the theme from warm charcoal.
         public static let darkThemeStrength: Double = 0.10
-        public static let darkBackdrop = ThemeColor(r: 0.118, g: 0.114, b: 0.110)
+        /// Near-black with a hint of warmth (Material's #121212 family): the page card, lighter, reads as raised.
+        public static let darkBackdrop = ThemeColor(r: 0.075, g: 0.071, b: 0.067)
         /// Warm cream the light frame is mixed toward.
         public static let lightBackdrop = ThemeColor(r: 0.980, g: 0.969, b: 0.949)
         /// Film grain over the frame: off; the frame is flat paper.
@@ -105,7 +106,7 @@ public enum Tokens {
     public static func accent(hue: Double) -> NSColor {
         NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return NSColor(calibratedHue: hue, saturation: dark ? 0.55 : 0.85, brightness: dark ? 0.85 : 0.55, alpha: 1)
+            return NSColor(calibratedHue: hue, saturation: dark ? 0.42 : 0.85, brightness: dark ? 0.90 : 0.55, alpha: 1)
         }
     }
 

@@ -1506,7 +1506,7 @@ final class URLPill: NSView {
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = (wide ? Tokens.accent(hue: style.hue).withAlphaComponent(style.onDark ? 0.16 : 0.09) : style.pillFill).cgColor
+        layer?.backgroundColor = (wide ? (style.onDark ? NSColor.white.withAlphaComponent(0.07) : Tokens.accent(hue: style.hue).withAlphaComponent(0.09)) : style.pillFill).cgColor
         layer?.borderColor = style.hairline.cgColor
         layer?.borderWidth = wide ? 0 : 0.5
     }

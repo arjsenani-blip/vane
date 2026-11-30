@@ -97,6 +97,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var visibleTabs: [TabID] = []
 
     private func setWindowSpace(_ id: UUID) {
+        // A tick in a Force Touch trackpad as the space lands (macOS plays it only while a finger is on it).
+        if id != spaceID { NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
         spaceID = id
         store.currentSpaceID = id
     }
