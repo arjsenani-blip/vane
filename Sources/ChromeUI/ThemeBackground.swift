@@ -130,19 +130,11 @@ public final class ThemeBackgroundView: NSView {
 
     /// One stop of the frame as the window draws it; Settings previews use the same rule.
     nonisolated public static func frameColor(_ c: ThemeColor, _ theme: SpaceTheme, dark: Bool) -> ThemeColor {
-        let backdrop = dark ? Tokens.Surface.darkBackdrop : Tokens.Surface.lightBackdrop
-        var color = c
-        if dark, c.brightness > 0.45 {
-            // A light theme becomes a deep, still-saturated version of itself:
-            // keep hue, keep (or lift) saturation, lower brightness. Scaling RGB
-            // instead drained the colour to grey-olive.
-            color = ThemeColor(hue: c.hue, saturation: min(1, max(0.45, c.saturation * 1.15)), brightness: 0.30 + c.brightness * 0.08)
-        }
-        // A flat cream (or warm charcoal) frame with only a hint of the space's colour.
-        // Deliberately dark themes (Midnight, Forest) keep their depth in either mode.
-        let pastel = c.brightness > 0.45
-        let strength = pastel ? (dark ? Tokens.Surface.darkThemeStrength : Tokens.Surface.lightThemeStrength) : 1
-        return backdrop.mixed(with: color, (dark ? min(1, theme.intensity + 0.2) : theme.intensity) * strength)
+        if dark { return Tokens.Surface.darkBackdrop }   // plain black in every space
+        // A flat cream frame with only a hint of the space's colour.
+        // Deliberately dark themes (Midnight, Forest) keep their depth.
+        let strength = c.brightness > 0.45 ? Tokens.Surface.lightThemeStrength : 1
+        return Tokens.Surface.lightBackdrop.mixed(with: c, theme.intensity * strength)
     }
 
     /// The colour text sits on (the gradient's middle), for choosing light or dark text.

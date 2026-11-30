@@ -70,10 +70,9 @@ public enum Tokens {
         /// Light mode: how far the frame leans toward a pastel theme (1 = full colour).
         /// Low keeps the flat cream frame; only a hint of the space's colour shows.
         public static let lightThemeStrength: Double = 0.05
-        /// Dark mode: how far the frame leans toward the theme from warm charcoal.
-        public static let darkThemeStrength: Double = 0.10
-        /// Near-black with a hint of warmth (Material's #121212 family): the page card, lighter, reads as raised.
-        public static let darkBackdrop = ThemeColor(r: 0.075, g: 0.071, b: 0.067)
+        /// Neutral near-black (Material's #121212 family) for every space in dark mode; the space
+        /// theme isn't mixed in, since even a hint of the teal default read as a green cast.
+        public static let darkBackdrop = ThemeColor(r: 0.071, g: 0.071, b: 0.071)
         /// Warm cream the light frame is mixed toward.
         public static let lightBackdrop = ThemeColor(r: 0.980, g: 0.969, b: 0.949)
         /// Film grain over the frame: off; the frame is flat paper.
