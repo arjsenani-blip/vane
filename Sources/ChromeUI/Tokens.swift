@@ -73,8 +73,8 @@ public enum Tokens {
         /// Neutral near-black (Material's #121212 family) for every space in dark mode; the space
         /// theme isn't mixed in, since even a hint of the teal default read as a green cast.
         public static let darkBackdrop = ThemeColor(r: 0.071, g: 0.071, b: 0.071)
-        /// Warm cream the light frame is mixed toward.
-        public static let lightBackdrop = ThemeColor(r: 0.980, g: 0.969, b: 0.949)
+        /// Soft warm off-white the light frame is mixed toward (kept only slightly warm; more read as yellow).
+        public static let lightBackdrop = ThemeColor(r: 0.978, g: 0.971, b: 0.960)
         /// Film grain over the frame: off; the frame is flat paper.
         public static func grain(dark: Bool) -> Float { 0 }
     }
@@ -100,6 +100,12 @@ public enum Tokens {
         // Crimson and raspberry bottoms read as pink once saturated; pull them to a true neon red.
         let hue = (c.hue > 0.9 || c.hue < 0.03) ? 0.992 : c.hue
         return NSColor(calibratedHue: hue, saturation: 0.95, brightness: 1, alpha: 1)
+    }
+
+    /// The page loading bar: the user's colour as picked, else the purple accent at full neon.
+    public static func loadingBar(_ chosen: ThemeColor?) -> NSColor {
+        guard let c = chosen else { return neon(from: ThemeColor(hue: accentHue, saturation: 1, brightness: 1)) }
+        return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
     }
 
     /// One accent for every space (purple), whatever its background theme.

@@ -210,14 +210,14 @@ public final class ContentCard: NSView {
         clip.layer?.cornerRadius = r
     }
 
-    private var lastProgress: (Double, Bool, ThemeColor)?
+    private var lastProgress: (Double, Bool, NSColor)?
 
     /// `glow` is the space gradient's bottom stop; the bar shows its neon version.
-    public func setProgress(_ value: Double, loading: Bool, glow: ThemeColor) {
+    public func setProgress(_ value: Double, loading: Bool, color: NSColor) {
         // Redraws are frequent; only animate when the bar actually changes.
-        if let last = lastProgress, last.0 == value, last.1 == loading, last.2 == glow { return }
-        lastProgress = (value, loading, glow)
-        progress.color = Tokens.neon(from: glow)
+        if let last = lastProgress, last.0 == value, last.1 == loading, last.2 == color { return }
+        lastProgress = (value, loading, color)
+        progress.color = color
         progress.set(value: loading ? value : 1, visible: loading)
     }
 

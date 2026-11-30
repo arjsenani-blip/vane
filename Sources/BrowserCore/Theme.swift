@@ -97,6 +97,9 @@ public struct AppearanceSettings: Codable, Sendable, Hashable {
     public var cardInset: Double = 8
     /// Show the space's gradient behind the window (off = plain system sidebar).
     public var tintWindow = true
+    /// The page loading bar, the same in every space; nil = the purple accent.
+    /// Optional so settings saved before it existed still decode.
+    public var loadingBarColor: ThemeColor?
     public init() {}
 
     public var rowHeight: Double {

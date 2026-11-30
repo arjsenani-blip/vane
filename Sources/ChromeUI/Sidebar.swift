@@ -112,9 +112,21 @@ public struct NowPlaying: Equatable {
     public var hasVideo: Bool
     public var artist: String = ""
     public var artwork: URL?
-    public init(tab: TabID, title: String, url: URL?, playing: Bool, hasVideo: Bool, artist: String = "", artwork: URL? = nil) {
+    /// Seconds into the media at `stamp`; `duration` 0 means unknown or live.
+    public var elapsed: Double = 0
+    public var duration: Double = 0
+    public var rate: Double = 1
+    public var stamp = Date()
+    public init(tab: TabID, title: String, url: URL?, playing: Bool, hasVideo: Bool, artist: String = "", artwork: URL? = nil,
+                elapsed: Double = 0, duration: Double = 0, rate: Double = 1, stamp: Date = Date()) {
         self.tab = tab; self.title = title; self.url = url; self.playing = playing; self.hasVideo = hasVideo
         self.artist = artist; self.artwork = artwork
+        self.elapsed = elapsed; self.duration = duration; self.rate = rate; self.stamp = stamp
+    }
+    /// Where playback is now, extrapolated from the last report.
+    public func position(at now: Date = Date()) -> Double {
+        let t = playing ? elapsed + now.timeIntervalSince(stamp) * rate : elapsed
+        return duration > 0 ? min(max(t, 0), duration) : max(t, 0)
     }
 }
 
@@ -132,6 +144,7 @@ public protocol SidebarDelegate: AnyObject {
     func sidebarContextMenu(for id: TabID) -> NSMenu?
     func sidebarToggleMedia(_ id: TabID)
     func sidebarPictureInPicture(_ id: TabID)
+    func sidebarSeekMedia(_ id: TabID, by seconds: Double)
     func sidebarOpenLibrary(from view: NSView)
     /// The swipe is about to show this space; warm its content.
     func sidebarWillSwipe(toSpace index: Int)
@@ -204,6 +217,8 @@ public final class SidebarViewController: NSViewController {
     private let strip = NSView()
     private var pages: [SpacePageView] = []
     private let nowPlayingView = NowPlayingStrip()
+    /// The player spans the whole sidebar, so the space icons stop above it while it shows.
+    private var railAbovePlayer: NSLayoutConstraint?
     private let spaceDots = NSStackView()
     private let libraryButton = SidebarViewController.iconButton("tray.and.arrow.down", "Library: Downloads and Media")
     private let libraryBadge = NSTextField(labelWithString: "")
@@ -237,8 +252,7 @@ public final class SidebarViewController: NSViewController {
 
         pager.wantsLayer = true
         pager.layer?.masksToBounds = true
-        pager.onLayout = { [weak self] in self?.layoutPages(); self?.schedulePlayerFit() }
-        nowPlayingView.onArtworkLoaded = { [weak self] in self?.schedulePlayerFit() }
+        pager.onLayout = { [weak self] in self?.layoutPages() }
         strip.wantsLayer = true
         pager.addSubview(strip)
 
@@ -284,6 +298,7 @@ public final class SidebarViewController: NSViewController {
         rail.spacing = 8
         rail.detachesHiddenViews = true
         nowPlayingView.onToggle = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarToggleMedia(id) } }
+        nowPlayingView.onSeek = { [weak self] by in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarSeekMedia(id, by: by) } }
         nowPlayingView.onPiP = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarPictureInPicture(id) } }
         nowPlayingView.onOpen = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarSelect(id) } }
         nowPlayingView.isHidden = true
@@ -318,10 +333,11 @@ public final class SidebarViewController: NSViewController {
             pager.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column),
             pager.trailingAnchor.constraint(equalTo: host.trailingAnchor),
             pager.bottomAnchor.constraint(equalTo: nowPlayingView.topAnchor, constant: -6),
-            nowPlayingView.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column + pad),
+            nowPlayingView.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: pad),
             nowPlayingView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
             nowPlayingView.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
         ])
+        railAbovePlayer = rail.bottomAnchor.constraint(lessThanOrEqualTo: nowPlayingView.topAnchor, constant: -8)
         view = host
     }
 
@@ -333,7 +349,6 @@ public final class SidebarViewController: NSViewController {
         let old = state
         state = new
         let style = new.style
-        schedulePlayerFit()
         // Setting the appearance or an SF Symbol re-resolves the whole subtree / glyph, even
         // when nothing changed; refresh runs many times a second while pages load.
         let appearanceName: NSAppearance.Name? = style.tinted ? (style.onDark ? .darkAqua : .aqua) : nil
@@ -355,6 +370,7 @@ public final class SidebarViewController: NSViewController {
                 ctx.duration = Tokens.Motion.duration(0.2)
                 nowPlayingView.animator().isHidden = new.nowPlaying == nil
             }
+            railAbovePlayer?.isActive = new.nowPlaying != nil
         }
         downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.neon(from: new.current?.theme.bottom ?? ThemeColor(r: 1, g: 0, b: 0)))
         if downloadsButton.isHidden == new.downloadsShown {
@@ -436,36 +452,6 @@ public final class SidebarViewController: NSViewController {
         }
         for (i, v) in spaceDots.arrangedSubviews.enumerated() where state.pages.indices.contains(i) {
             (v as? SpaceChip)?.set(page: state.pages[i], on: i == state.currentIndex, style: state.style)
-        }
-    }
-
-    // MARK: Now playing size
-
-    private var playerFitPending = false
-    /// Coalesces many state updates per second into one check after the rows settle.
-    private func schedulePlayerFit() {
-        guard !playerFitPending else { return }
-        playerFitPending = true
-        DispatchQueue.main.async { [weak self] in
-            self?.playerFitPending = false
-            self?.fitPlayer()
-        }
-    }
-
-    /// Big artwork when the tab list leaves room for it; the compact row when the tabs need the space.
-    private func fitPlayer() {
-        guard !swiping, !nowPlayingView.isHidden, pages.indices.contains(displayedIndex) else { return }
-        let free = pager.bounds.height - pages[displayedIndex].contentHeight
-        let art = nowPlayingView.artHeight(forWidth: nowPlayingView.bounds.width)
-        // Hysteresis: open only with room to spare, close only once rows would be covered.
-        let expand = nowPlayingView.isExpanded ? free >= 8 : free - art >= 32
-        guard expand != nowPlayingView.isExpanded, art > 0 || !expand else { return }
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = Tokens.Motion.duration(0.28)
-            ctx.allowsImplicitAnimation = true
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            nowPlayingView.setExpanded(expand)
-            view.layoutSubtreeIfNeeded()
         }
     }
 
@@ -775,11 +761,6 @@ final class PagerClipView: NSView {
 @MainActor
 final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     weak var owner: SidebarViewController?
-    /// Height the heading, favorites and rows actually use (the rest of the page is empty).
-    var contentHeight: CGFloat {
-        let rowsHeight = table.numberOfRows > 0 ? table.rect(ofRow: table.numberOfRows - 1).maxY : 0
-        return bounds.height - scroll.frame.height + rowsHeight
-    }
     var onSwipeBegan: ((NSEvent) -> Bool)? {
         didSet { scroll.onSwipeBegan = onSwipeBegan }
     }
@@ -1734,133 +1715,237 @@ final class SwipeAwareScrollView: NSScrollView {
     }
 }
 
-/// The mini player for media in a background tab: title, play/pause, PiP.
+/// The player for media in a background tab, on a pastel card: artwork beside the title,
+/// a progress bar with times, then skip / play / skip / PiP.
 final class NowPlayingStrip: NSView {
     var onToggle: (() -> Void)?
     var onPiP: (() -> Void)?
     var onOpen: (() -> Void)?
-    private let icon = NSImageView()
+    var onSeek: ((Double) -> Void)?
+
+    private let art = NSView()            // artwork, cropped to fill
+    private let favicon = NSImageView()   // shown in the art tile until artwork loads
     private let title = NSTextField(labelWithString: "")
     private let host = NSTextField(labelWithString: "")
+    private let track = ProgressTrack()
+    private let elapsedLabel = NSTextField(labelWithString: "")
+    private let remainingLabel = NSTextField(labelWithString: "")
+    private let back = NowPlayingStrip.control("gobackward.15", "Back 15 Seconds")
+    private let play = NowPlayingStrip.control("pause.fill", "Pause")
+    private let forward = NowPlayingStrip.control("goforward.15", "Forward 15 Seconds")
+    private let pip = NowPlayingStrip.control("pip.enter", "Picture in Picture")
     private var lastArtwork: URL?
-    /// Large album art or video thumbnail, shown when the sidebar has room.
-    private let art = NSImageView()
-    private var artImage: NSImage?
-    private var hasVideo = false
-    private var artHeightConstraint: NSLayoutConstraint!
-    private var artTopConstraint: NSLayoutConstraint!
-    private(set) var isExpanded = false
-    /// Artwork arrives after the strip is shown; the sidebar re-checks the room then.
-    var onArtworkLoaded: (() -> Void)?
-    private let play = SidebarViewController.iconButton("pause.fill", "Pause")
-    private let pip = SidebarViewController.iconButton("pip.enter", "Picture in Picture")
+    private var hasArtwork = false
+    private var np: NowPlaying?
     private var style = SidebarStyle()
+    private var ticker: Timer?
+    private var showsProgress: Bool { (np?.duration ?? 0) > 0 }
+
+    private var trackTopC: NSLayoutConstraint!, timesHC: NSLayoutConstraint!, ctrlTopC: NSLayoutConstraint!
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Tokens.Radius.tile
+        layer?.cornerRadius = Tokens.Radius.tile + 2
         layer?.cornerCurve = .continuous
-        title.font = .systemFont(ofSize: 12, weight: .semibold)
+        art.wantsLayer = true
+        art.layer?.cornerRadius = 6
+        art.layer?.cornerCurve = .continuous
+        art.layer?.masksToBounds = true
+        art.layer?.contentsGravity = .resizeAspectFill
+        favicon.imageScaling = .scaleProportionallyUpOrDown
         title.lineBreakMode = .byTruncatingTail
-        icon.wantsLayer = true
-        icon.layer?.cornerRadius = 7
-        icon.layer?.cornerCurve = .continuous
-        icon.layer?.masksToBounds = true
+        title.font = .systemFont(ofSize: 12, weight: .semibold)
         host.lineBreakMode = .byTruncatingTail
         host.font = .systemFont(ofSize: 10.5)
         host.textColor = Tokens.secondaryInk
+        for l in [elapsedLabel, remainingLabel] {
+            l.textColor = Tokens.secondaryInk
+            l.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
+        }
+        remainingLabel.alignment = .right
         let text = NSStackView(views: [title, host])
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 1
+        back.target = self; back.action = #selector(skipBack)
         play.target = self; play.action = #selector(toggle)
+        forward.target = self; forward.action = #selector(skipForward)
         pip.target = self; pip.action = #selector(pipTapped)
-        let row = NSStackView(views: [icon, text, NSView(), pip, play])
-        row.spacing = 8
-        row.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 8)
-        row.translatesAutoresizingMaskIntoConstraints = false
-        art.wantsLayer = true
-        art.layer?.cornerRadius = Tokens.Radius.tile - 4
-        art.layer?.cornerCurve = .continuous
-        art.layer?.masksToBounds = true
-        art.imageScaling = .scaleAxesIndependently
-        art.alphaValue = 0
-        art.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(art)
-        addSubview(row)
-        artHeightConstraint = art.heightAnchor.constraint(equalToConstant: 0)
-        artTopConstraint = art.topAnchor.constraint(equalTo: topAnchor, constant: 0)
+        let controls = NSStackView(views: [back, play, forward, pip])
+        controls.distribution = .equalCentering
+        for v in [art, text, track, elapsedLabel, remainingLabel, controls] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v)
+        }
+        favicon.translatesAutoresizingMaskIntoConstraints = false
+        art.addSubview(favicon)
+        // Compact: art, text and controls on one row; times flank the bar on a second row.
+        trackTopC = track.topAnchor.constraint(equalTo: art.bottomAnchor, constant: 8)
+        timesHC = bottomAnchor.constraint(equalTo: elapsedLabel.bottomAnchor, constant: 7)
+        ctrlTopC = bottomAnchor.constraint(equalTo: art.bottomAnchor, constant: 8)
+        let pad: CGFloat = 8
+        controls.spacing = 2
+        controls.distribution = .fill
         NSLayoutConstraint.activate([
-            artTopConstraint, artHeightConstraint,
-            art.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            art.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.topAnchor.constraint(equalTo: art.bottomAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor),
-            row.heightAnchor.constraint(equalToConstant: 50),
-            icon.widthAnchor.constraint(equalToConstant: 30), icon.heightAnchor.constraint(equalToConstant: 30),
+            trackTopC,
+            art.topAnchor.constraint(equalTo: topAnchor, constant: pad),
+            art.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
+            art.widthAnchor.constraint(equalToConstant: 30),
+            art.heightAnchor.constraint(equalTo: art.widthAnchor),
+            favicon.widthAnchor.constraint(equalToConstant: 16),
+            favicon.heightAnchor.constraint(equalTo: favicon.widthAnchor),
+            favicon.centerXAnchor.constraint(equalTo: art.centerXAnchor),
+            favicon.centerYAnchor.constraint(equalTo: art.centerYAnchor),
+            text.leadingAnchor.constraint(equalTo: art.trailingAnchor, constant: 8),
+            text.centerYAnchor.constraint(equalTo: art.centerYAnchor),
+            controls.leadingAnchor.constraint(equalTo: text.trailingAnchor, constant: 6),
+            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(pad - 2)),
+            controls.centerYAnchor.constraint(equalTo: art.centerYAnchor),
+            controls.heightAnchor.constraint(equalToConstant: 24),
+            track.heightAnchor.constraint(equalToConstant: 3),
+            elapsedLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
+            elapsedLabel.centerYAnchor.constraint(equalTo: track.centerYAnchor),
+            track.leadingAnchor.constraint(equalTo: elapsedLabel.trailingAnchor, constant: 6),
+            track.trailingAnchor.constraint(equalTo: remainingLabel.leadingAnchor, constant: -6),
+            remainingLabel.centerYAnchor.constraint(equalTo: track.centerYAnchor),
+            remainingLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad),
         ])
+        for b in [back, play, forward, pip] { b.widthAnchor.constraint(equalToConstant: 22).isActive = true }
+        for l in [elapsedLabel, remainingLabel] {
+            l.setContentHuggingPriority(.required, for: .horizontal)
+            l.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        host.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Now playing")
+        applyLayout()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Square for music, 16:9 for video; 0 when there's no artwork to show.
-    func artHeight(forWidth width: CGFloat) -> CGFloat {
-        guard let artImage, width > 16 else { return 0 }
-        let w = width - 16
-        let videoLike = hasVideo || artImage.size.width > artImage.size.height * 1.2
-        return (videoLike ? w * 9 / 16 : w).rounded()
+    private static func control(_ symbol: String, _ label: String) -> NSButton {
+        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(), target: nil, action: nil)
+        b.isBordered = false
+        b.bezelStyle = .accessoryBarAction
+        b.imageScaling = .scaleNone
+        b.contentTintColor = .labelColor
+        b.symbolConfiguration = .init(pointSize: symbol == "pause.fill" ? 14 : 11, weight: symbol == "pause.fill" ? .bold : .semibold)
+        b.toolTip = label
+        b.setAccessibilityLabel(label)
+        return b
     }
 
-    /// Call inside an animation group; the caller lays out.
-    func setExpanded(_ on: Bool) {
-        isExpanded = on
-        artHeightConstraint.constant = on ? artHeight(forWidth: bounds.width) : 0
-        artTopConstraint.constant = on ? 8 : 0
-        art.animator().alphaValue = on ? 1 : 0
-        icon.isHidden = on   // the big art replaces the thumbnail; the stack closes the gap
-        setAccessibilityLabel(on ? "Now playing, with artwork" : "Now playing")
+    // MARK: Size
+
+    private func applyLayout() {
+        timesHC.isActive = showsProgress
+        ctrlTopC.isActive = !showsProgress
+        track.isHidden = !showsProgress
+        elapsedLabel.isHidden = !showsProgress
+        remainingLabel.isHidden = !showsProgress
     }
+
+    // MARK: Content
 
     func update(_ np: NowPlaying, style: SidebarStyle) {
+        let hadProgress = showsProgress
+        self.np = np
         self.style = style
-        hasVideo = np.hasVideo
-        if np.artwork == nil { artImage = nil; art.image = nil }
+        if np.artwork == nil { hasArtwork = false; art.layer?.contents = nil }
         title.stringValue = np.title
         host.stringValue = np.artist.isEmpty ? (np.url?.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "") : np.artist
-        icon.image = Favicons.shared.cached(for: np.url) ?? Favicons.placeholder()
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        if let art = np.artwork {
-            let wanted = art
-            Artwork.load(art) { [weak self] image in
-                guard let self, let image, self.lastArtwork == wanted else { return }
-                self.icon.image = image
-                self.icon.imageScaling = .scaleAxesIndependently
-                self.artImage = image
-                self.art.image = image
-                if self.isExpanded { self.artHeightConstraint.constant = self.artHeight(forWidth: self.bounds.width) }
-                self.onArtworkLoaded?()
+        favicon.image = Favicons.shared.cached(for: np.url) ?? Favicons.placeholder()
+        favicon.isHidden = hasArtwork
+        if let url = np.artwork, url != lastArtwork {
+            Artwork.load(url) { [weak self] image in
+                guard let self, let image, self.lastArtwork == url else { return }
+                self.hasArtwork = true
+                self.art.layer?.contents = image
+                self.favicon.isHidden = true
             }
         }
         lastArtwork = np.artwork
         play.image = NSImage(systemSymbolName: np.playing ? "pause.fill" : "play.fill", accessibilityDescription: np.playing ? "Pause" : "Play")
         play.toolTip = np.playing ? "Pause" : "Play"
+        play.setAccessibilityLabel(play.toolTip)
         pip.isHidden = !np.hasVideo
+        if hadProgress != showsProgress { applyLayout() }
+        tick()
+        updateTicker()
         needsDisplay = true
+    }
+
+    private func tick() {
+        guard let np, np.duration > 0 else { return }
+        let t = np.position()
+        track.fraction = t / np.duration
+        elapsedLabel.stringValue = Self.clock(t)
+        remainingLabel.stringValue = "-" + Self.clock(np.duration - t)
+    }
+
+    /// A one-second tick only while something plays and the card is on screen.
+    private func updateTicker() {
+        let wanted = np?.playing == true && showsProgress && window != nil && !isHidden
+        if wanted, ticker == nil {
+            ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+            ticker?.tolerance = 0.2
+        } else if !wanted {
+            ticker?.invalidate(); ticker = nil
+        }
+    }
+
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateTicker() }
+    override func viewDidHide() { super.viewDidHide(); updateTicker() }
+    override func viewDidUnhide() { super.viewDidUnhide(); tick(); updateTicker() }
+
+    static func clock(_ seconds: Double) -> String {
+        let s = Int(max(seconds, 0).rounded(.down))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
         layer?.backgroundColor = style.selectionFill.cgColor
+        art.layer?.backgroundColor = style.tileFill.cgColor
+        track.trackColor = NSColor.labelColor.withAlphaComponent(0.14)
+        track.fillColor = NSColor.labelColor.withAlphaComponent(0.7)
     }
 
     override func mouseDown(with event: NSEvent) { onOpen?() }
     @objc private func toggle() { onToggle?() }
     @objc private func pipTapped() { onPiP?() }
+    @objc private func skipBack() { onSeek?(-15) }
+    @objc private func skipForward() { onSeek?(15) }
+}
+
+/// A thin rounded bar filled to `fraction`.
+final class ProgressTrack: NSView {
+    private let fill = CALayer()
+    var fraction: Double = 0 { didSet { needsLayout = true } }
+    var trackColor: NSColor = .tertiaryLabelColor { didSet { layer?.backgroundColor = trackColor.cgColor } }
+    var fillColor: NSColor = .labelColor { didSet { fill.backgroundColor = fillColor.cgColor } }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.addSublayer(fill)
+        setAccessibilityRole(.progressIndicator)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+        fill.cornerRadius = bounds.height / 2
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        fill.frame = CGRect(x: 0, y: 0, width: bounds.width * min(max(fraction, 0), 1), height: bounds.height)
+        CATransaction.commit()
+        setAccessibilityValue(fraction)
+    }
 }
 
 /// Shows a menu on right-click or Control-click; clicks pass through to children.

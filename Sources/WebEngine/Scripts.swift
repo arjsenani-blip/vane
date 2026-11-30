@@ -166,13 +166,15 @@ enum MediaScript {
           const art = (md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '') || (og ? og.content : '');
           const title = (md && md.title) || '';
           const artist = (md && (md.artist || md.album)) || '';
-          const key = state + kind + title + art;
+          const m = playing || els.find(m => !m.ended && m.currentTime > 0 && !m.muted && m.volume > 0);
+          const ct = m ? m.currentTime : 0, dur = m && isFinite(m.duration) ? m.duration : 0, rate = m ? m.playbackRate : 1;
+          const key = state + kind + title + art + Math.round(ct) + Math.round(dur) + rate;
           if (key === last) return;
           last = key;
-          try { h.postMessage({ type: 'media', state, kind, title, artist, art, top: window === window.top }); } catch (_) {}
+          try { h.postMessage({ type: 'media', state, kind, title, artist, art, ct, dur, rate, top: window === window.top }); } catch (_) {}
         }, 150);
       };
-      for (const e of ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange'])
+      for (const e of ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange', 'seeked', 'ratechange', 'durationchange'])
         document.addEventListener(e, report, true);
 
       // Typing in a form or editor marks the tab so it isn't put to sleep (and the typing lost).
@@ -197,6 +199,17 @@ enum MediaScript {
       return 'none';
     })();
     """
+
+    /// Skips the playing (or last paused) media by `seconds`; 'seeked' then reports the new position.
+    static func seek(by seconds: Double) -> String {
+        """
+        (() => {
+          const els = [...document.querySelectorAll('video, audio')];
+          const m = els.find(m => !m.paused && !m.ended) || els.find(m => m.currentTime > 0 && !m.ended);
+          if (m) m.currentTime = Math.max(0, Math.min(isFinite(m.duration) ? m.duration : Infinity, m.currentTime + \(seconds)));
+        })();
+        """
+    }
 
     /// Leaving a tab: float a playing, audible video. Skips calls (camera streams),
     /// muted background loops, and videos already floating.

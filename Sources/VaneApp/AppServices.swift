@@ -344,7 +344,8 @@ extension AppServices: WebTabDelegate {
             }
             if record.activity != tab.activity { record.activity = tab.activity }
         }
-        for c in controllers where c.store.currentSpace.selected == tab.id { c.scheduleRefresh() }
+        // Media reports (seek, rate, position) from a background tab feed the now-playing card too.
+        for c in controllers where c.store.currentSpace.selected == tab.id || tab.mediaState != .none { c.scheduleRefresh() }
         // Docs, Sheets and Slides share docs.google.com: keep each one's own icon (never from private tabs).
         if let icon = tab.declaredIcon, let page = tab.url, !isPrivate(tab.id) {
             Favicons.shared.learn(page: page, icon: icon) { [weak self] in self?.controllers.forEach { $0.scheduleRefresh() } }

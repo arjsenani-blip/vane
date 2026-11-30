@@ -1,5 +1,6 @@
 import SwiftUI
 import BrowserCore
+import ChromeUI
 
 struct AppearancePane: View {
     @Bindable var model: SettingsModel
@@ -27,6 +28,15 @@ struct AppearancePane: View {
                 SettingsToggleRow(title: "Tint window with space color",
                                   help: "Off keeps the plain cream (or charcoal) frame.",
                                   isOn: $model.appearance.tintWindow)
+                Divider()
+                SettingsRow(title: "Loading bar color", help: "The bar across the top of a loading page, the same in every space.") {
+                    HStack(spacing: 8) {
+                        if model.appearance.loadingBarColor != nil {
+                            Button("Default") { model.appearance.loadingBarColor = nil }.controlSize(.small)
+                        }
+                        ColorPicker("Loading bar color", selection: loadingBarColor, supportsOpacity: false).labelsHidden()
+                    }
+                }
             }
             SettingsCard(title: "Layout", help: "Spacing and sizes in the sidebar and around the page.", fillHeight: true) {
                 // Density on its own line keeps this card's minimum width under
@@ -56,6 +66,14 @@ struct AppearancePane: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var loadingBarColor: Binding<Color> {
+        Binding(get: { Color(nsColor: Tokens.loadingBar(model.appearance.loadingBarColor)) },
+                set: { c in
+                    guard let s = NSColor(c).usingColorSpace(.sRGB) else { return }
+                    model.appearance.loadingBarColor = ThemeColor(r: Double(s.redComponent), g: Double(s.greenComponent), b: Double(s.blueComponent))
+                })
     }
 }
 

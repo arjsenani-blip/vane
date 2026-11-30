@@ -390,7 +390,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             s.canGoBack = live.canGoBack
             s.canGoForward = live.canGoForward
             s.isLoading = live.isLoading
-            focusCard.setProgress(debugProgress ?? live.progress, loading: debugProgress != nil || live.isLoading, glow: space.resolvedTheme.bottom)
+            focusCard.setProgress(debugProgress ?? live.progress, loading: debugProgress != nil || live.isLoading, color: Tokens.loadingBar(a.loadingBarColor))
             // Gone once the page has painted: finished, or committed a moment ago (some sites never fire load).
             if (!live.isLoading && live.progress >= 1) || live.committedSinceWake.map({ Date().timeIntervalSince($0) > 0.4 }) == true {
                 focusCard.dismissSnapshot()
@@ -451,7 +451,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         var title = t.mediaTitle ?? (t.title.isEmpty ? (store.tabs[id]?.displayTitle ?? "") : t.title)
         if title == t.url?.host(), let file = t.url?.lastPathComponent, !file.isEmpty, file != "/" { title = file.removingPercentEncoding ?? file }
         return NowPlaying(tab: id, title: title, url: t.url, playing: t.mediaState == .playing, hasVideo: t.hasVideo,
-                          artist: t.mediaArtist ?? "", artwork: t.mediaArtwork)
+                          artist: t.mediaArtist ?? "", artwork: t.mediaArtwork,
+                          elapsed: t.mediaElapsed, duration: t.mediaDuration, rate: t.mediaRate, stamp: t.mediaStamp)
     }
 
     var debugSnapshotCovering: Bool { focusCard.isSnapshotCovering }
@@ -1237,6 +1238,7 @@ extension BrowserWindowController: SidebarDelegate {
 
     func sidebarToggleMedia(_ id: TabID) { runtime.tab(id)?.togglePlayback() }
     func sidebarPictureInPicture(_ id: TabID) { runtime.tab(id)?.togglePictureInPicture() }
+    func sidebarSeekMedia(_ id: TabID, by seconds: Double) { runtime.tab(id)?.seekMedia(by: seconds) }
     func sidebarOpenLibrary(from view: NSView) { openLibrary(from: view) }
 
     func sidebarSwipeProgress(from: Int, to: Int, fraction: Double) {

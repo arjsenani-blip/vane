@@ -44,9 +44,18 @@ public final class WebTab: NSObject {
     public private(set) var mediaTitle: String?
     public private(set) var mediaArtist: String?
     public private(set) var mediaArtwork: URL?
+    /// Position when the page last reported it; extrapolate with `mediaRate` while playing.
+    public private(set) var mediaElapsed: Double = 0
+    public private(set) var mediaDuration: Double = 0
+    public private(set) var mediaRate: Double = 1
+    public private(set) var mediaStamp = Date()
 
     public func togglePlayback() {
         webView?.evaluateJavaScript(MediaScript.togglePlayback, in: nil, in: Worlds.media)
+    }
+
+    public func seekMedia(by seconds: Double) {
+        webView?.evaluateJavaScript(MediaScript.seek(by: seconds), in: nil, in: Worlds.media)
     }
 
     /// Called when the tab leaves the screen while it plays media.
@@ -465,6 +474,10 @@ extension WebTab {
             if let t = body["title"] as? String, !t.isEmpty { mediaTitle = t }
             if let a = body["artist"] as? String { mediaArtist = a }
             if let art = body["art"] as? String, let u = URL(string: art), u.scheme == "https" { mediaArtwork = u }
+            mediaElapsed = (body["ct"] as? Double) ?? 0
+            mediaDuration = (body["dur"] as? Double) ?? 0
+            mediaRate = (body["rate"] as? Double) ?? 1
+            mediaStamp = Date()
             delegate?.webTabDidChange(self)
             return
         }
