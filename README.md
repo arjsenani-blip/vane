@@ -2,7 +2,10 @@
 
 A privacy-first, keyboard-driven browser for macOS in the spirit of Arc: a sidebar of vertical tabs, spaces you swipe between, folders, and a command palette. Native Swift and AppKit on the system WebKit, so it idles at 0% CPU and about 40 MB and feels like a Mac app.
 
-![Vane with a themed space](docs/design/themed-window-real.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/vane-1.0-dark.png">
+  <img alt="Vane 1.0: space rail, favorites, folders and Today tabs in the sidebar, with the address bar above the page" src="docs/design/vane-1.0-light.png">
+</picture>
 
 > This repository previously held a Chromium/Helium-based prototype. It is preserved on the [`helium-archive`](../../tree/helium-archive) branch.
 

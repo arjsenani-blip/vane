@@ -424,6 +424,9 @@ enum DebugSnapshot {
         composed.lockFocus()
         NSColor.windowBackgroundColor.setFill()
         bounds.fill()
+        // `--page-on-top`: the card paints opaque under the page, so draw the page last (hides overlays like the palette).
+        let pageOnTop = CommandLine.arguments.contains("--page-on-top")
+        if pageOnTop { image.draw(in: bounds) }
         for web in allWebViews(in: content) where !web.isHidden && web.window != nil {
             let config = WKSnapshotConfiguration()
             if let snap = try? await web.takeSnapshot(configuration: config) {
@@ -431,7 +434,7 @@ enum DebugSnapshot {
                 snap.draw(in: frame)
             }
         }
-        image.draw(in: bounds)
+        if !pageOnTop { image.draw(in: bounds) }
         composed.unlockFocus()
         print("WINDOWS \(NSApp.windows.map { "\($0.className) visible=\($0.isVisible) \($0.frame.integral)" })"); fflush(stdout)
         // Popovers live in their own windows; save each beside the main image.
