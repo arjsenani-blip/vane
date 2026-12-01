@@ -25,6 +25,16 @@ struct SpacesPane: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+
+        SettingsCard(title: "Import from Arc", help: "Brings over Arc’s spaces, pinned tabs, folders, favorites and themes, plus history, passwords, cookies and extensions you choose.") {
+            HStack {
+                Button {
+                    (NSApp.delegate as? AppDelegate)?.importFromArc()
+                } label: { Label("Import from Arc…", systemImage: "square.and.arrow.down") }
+                Spacer()
+            }
+            .controlSize(.regular)
+        }
         .alert("Delete “\(confirmDelete?.name ?? "")”?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { space in
             Button("Delete", role: .destructive) { model.deleteSpace(space.id) }
             Button("Cancel", role: .cancel) {}

@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func importBrowserData() { services.presentBrowserImport() }
+    @objc func importFromArc() { services.presentBrowserImport(arcOnly: true) }
 
     @objc func exportPasswords() {
         Task {
