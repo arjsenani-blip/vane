@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #000; color: #f5f5f7; font-family: -apple-system, "SF Pro Display", system-ui, sans-serif; -webkit-font-smoothing: antialiased; width: 1600px; }
+  section { position: relative; overflow: hidden; }
+  .grad { background: linear-gradient(90deg, #a78bfa, #f0abfc 45%, #fdba74); -webkit-background-clip: text; color: transparent; }
+
+  /* hero */
+  #hero { padding: 120px 0 0; text-align: center; height: 1240px; }
+  #hero::before { content: ""; position: absolute; left: 50%; top: 380px; width: 2000px; height: 1100px; transform: translateX(-50%);
+    background: radial-gradient(closest-side, rgba(139,92,246,.9), rgba(236,72,153,.45) 50%, rgba(251,146,60,.12) 70%, transparent); filter: blur(40px); }
+  .eyebrow { font-size: 26px; font-weight: 600; color: #a1a1a6; letter-spacing: .02em; }
+  h1 { font-size: 168px; font-weight: 700; letter-spacing: -.045em; line-height: 1; margin-top: 18px; }
+  .sub { font-size: 40px; font-weight: 600; letter-spacing: -.015em; color: #f5f5f7; margin-top: 26px; }
+  .sub span { color: #86868b; }
+  .shot { position: relative; width: 1300px; margin: 70px auto 0; border-radius: 22px; overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 0 160px 20px rgba(139,92,246,.55), 0 60px 140px rgba(0,0,0,.7); }
+  .shot img { display: block; width: 100%; }
+
+  /* stats */
+  #stats { padding: 110px 120px 120px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; text-align: left; }
+  .stat .num { font-size: 92px; font-weight: 700; letter-spacing: -.04em; line-height: 1; }
+  .stat .lbl { font-size: 24px; color: #86868b; margin-top: 14px; line-height: 1.3; font-weight: 500; }
+
+  /* bento */
+  #bento { padding: 40px 60px 60px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 24px; }
+  .tile { background: #161617; border-radius: 34px; overflow: hidden; position: relative; padding: 48px 48px 0; }
+  .tile h3 { font-size: 44px; font-weight: 700; letter-spacing: -.03em; line-height: 1.08; }
+  .tile p { font-size: 22px; color: #a1a1a6; margin-top: 14px; line-height: 1.4; font-weight: 500; max-width: 640px; }
+  .tile .pic { margin-top: 36px; border-radius: 16px 16px 0 0; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.1); }
+  .tile .pic img { display: block; width: 100%; }
+  .w3 { grid-column: span 3; } .w2 { grid-column: span 2; } .w6 { grid-column: span 6; } .w4 { grid-column: span 4; }
+  .tall .pic { height: 470px; } .w6 .pic { height: 640px; } .w6 .pic img { height: 100%; object-fit: cover; object-position: left top; } .tall .pic img { height: 100%; object-fit: cover; object-position: left top; }
+  .w6 .pic.combo { position: relative; height: auto; } .w6 .combo img { height: auto; } .combo::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,255,.4); } .combo .pal { position: absolute; inset: 0; z-index: 1; clip-path: inset(21.8% 26.25% 42.2% 26.25% round 14px); filter: drop-shadow(0 20px 40px rgba(0,0,0,.25)); }
+  .small { padding-bottom: 48px; }
+  .small .big { font-size: 56px; font-weight: 700; letter-spacing: -.04em; margin-top: 18px; }
+  .keys { display: flex; gap: 12px; margin-top: 30px; }
+  .key { min-width: 76px; height: 76px; padding: 0 18px; border-radius: 16px; background: linear-gradient(#2c2c2e, #1c1c1e);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 6px 0 #0a0a0a; display: grid; place-items: center; font-size: 34px; font-weight: 600; }
+  .privacy { background: radial-gradient(120% 90% at 100% 0%, rgba(16,185,129,.35), transparent 60%), #161617; }
+  .speed { background: radial-gradient(120% 90% at 0% 100%, rgba(59,130,246,.35), transparent 60%), #161617; }
+  .tick { display: flex; flex-direction: column; gap: 14px; margin-top: 26px; font-size: 24px; font-weight: 600; }
+  .tick div::before { content: "✓"; color: #34d399; margin-right: 14px; }
+</style></head>
+<body>
+<section id="hero">
+  <div class="eyebrow">Vane 1.0 · for macOS</div>
+  <h1>Browse <span class="grad">lighter.</span></h1>
+  <div class="sub">Vertical tabs, spaces and a command palette. <span>Native, private, 40&nbsp;MB idle.</span></div>
+  <div class="shot"><img src="themed.png"></div>
+</section>
+
+<section id="stats">
+  <div class="stat"><div class="num grad">0.6 s</div><div class="lbl">launch to first window.<br>Edge takes up to 1.3 s.</div></div>
+  <div class="stat"><div class="num">40 MB</div><div class="lbl">app process at idle,<br>at 0% CPU.</div></div>
+  <div class="stat"><div class="num">½</div><div class="lbl">the total memory of Edge<br>with the same five sites.</div></div>
+  <div class="stat"><div class="num">0</div><div class="lbl">telemetry. No analytics,<br>no account, ever.</div></div>
+</section>
+
+<section id="bento">
+  <div class="tile w6"><h3>Everything, one keystroke away.</h3><p>⌘K searches open tabs, history, favorites and commands with an fzf-grade fuzzy matcher: 20,000 candidates in under 6&nbsp;ms.</p><div class="pic combo"><img src="themed.png"><img class="pal" src="palette.png"></div></div>
+  <div class="tile w3 tall"><h3>Just the words.</h3><p>Reader mode strips a page to a calm, script-free view.</p><div class="pic"><img src="reader.png"></div></div>
+  <div class="tile w3 tall"><h3>Lights out.</h3><p>A dark chrome that follows your Mac, with full respect for Reduce Motion and Increase Contrast.</p><div class="pic"><img src="dark.png"></div></div>
+  <div class="tile w2 small privacy"><h3>Private by default.</h3><div class="tick"><div>119,970 blocking rules</div><div>Fingerprint noise</div><div>Tracking params stripped</div><div>Encrypted DNS</div></div></div>
+  <div class="tile w2 small speed"><h3>Sleeping tabs.</h3><p>Idle tabs hibernate on their own.</p><div class="big">751 → 300 MB</div><p>WebKit memory with 4 of 5 tabs asleep.</p></div>
+  <div class="tile w2 small"><h3>Swipe between spaces.</h3><p>Two fingers on the trackpad. Each space keeps its own cookies and logins.</p><div class="big">120 Hz</div><p>0 dropped frames, live pages.</p></div>
+</section>
+<script>const q=location.hash.slice(1);if(q)document.querySelectorAll("section").forEach(e=>{if(e.id!==q)e.remove()});</script></body></html>
