@@ -38,6 +38,18 @@ struct AboutPane: View {
             SettingsStat(value: model.services.blocking.ruleCount.formatted(), label: "Blocking rules", systemImage: "shield.lefthalf.filled", tint: SettingsPane.privacy.tint)
         }
 
+        SettingsCard(title: "Updates", help: nil) {
+            SettingsRow(title: "Check for updates automatically", help: "Once a day, asks GitHub for the latest release. Sends nothing about you.", systemImage: "arrow.triangle.2.circlepath") {
+                HStack(spacing: 10) {
+                    Button("Check Now") { Updater.shared.checkNow() }.controlSize(.small)
+                    Toggle("Check for updates automatically", isOn: $model.checkForUpdates)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+            }
+        }
+
         SettingsCard(title: "What Vane connects to", help: "The app itself makes only these requests. There is no analytics or crash reporting.") {
             connection("Filter list updates", "easylist.to, secure.fanboy.co.uk", "list.bullet.rectangle")
             Divider()
@@ -46,6 +58,8 @@ struct AboutPane: View {
             connection("Site icons", "From the sites you visit", "photo")
             Divider()
             connection("Extensions", "Google's store servers, only when you add one", "puzzlepiece.extension")
+            Divider()
+            connection("Update check", model.checkForUpdates ? "api.github.com, once a day" : "Off: only when you ask", "arrow.down.app")
         }
 
         SettingsCard(title: "Keyboard", help: nil) {

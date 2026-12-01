@@ -9,6 +9,7 @@ enum Menus {
 
         main.addItem(submenu("Vane", [
             item("About Vane", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", target: nil),
+            item("Check for Updates…", #selector(AppDelegate.checkForUpdates), "", target: target),
             .separator(),
             item("Settings…", #selector(AppDelegate.showSettings), ",", target: target),
             item("Add Extension…", #selector(AppDelegate.addExtension), "", target: target),

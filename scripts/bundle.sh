@@ -1,21 +1,45 @@
 #!/bin/zsh
 # Assembles build/Vane.app from the SwiftPM executable and ad-hoc signs it.
+# Incremental: if the binary, resources, plist and identity are unchanged since
+# the last run, the existing signed app is kept. Prints one line; the full build
+# log is in build/bundle.log (VERBOSE=1 streams it).
 # Usage: scripts/bundle.sh [debug|release]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CONFIG=${1:-release}
-
-swift build -c "$CONFIG" --product Vane
-BIN_DIR=$(swift build -c "$CONFIG" --show-bin-path)
-
 APP=build/Vane.app
+LOG=build/bundle.log
+STAMP=build/.Vane.app.stamp
+mkdir -p build
+: > "$LOG"
+
+quiet() {
+  if [ "${VERBOSE:-0}" = "1" ]; then "$@" 2>&1 | tee -a "$LOG"; return ${pipestatus[1]}; fi
+  "$@" >>"$LOG" 2>&1
+}
+if ! quiet swift build -c "$CONFIG" --product Vane; then
+  grep -E "error:" "$LOG" | sort -u | head -20
+  echo "Build failed (full log: $LOG)"; exit 1
+fi
+BIN_DIR=$(swift build -c "$CONFIG" --show-bin-path)
+BUNDLES=("$BIN_DIR"/*.bundle(N))
+
+# Everything that goes into the app, plus which identity it gets.
+stamp=$( {
+  echo "release=${VANE_RELEASE:-0}"
+  shasum "$BIN_DIR/Vane" Resources/Info.plist Resources/Vane.entitlements Resources/AppIcon.icns(N) Resources/launch.m4a(N) | cut -d' ' -f1
+  if (( ${#BUNDLES} )); then find "${BUNDLES[@]}" -type f -print0 | sort -z | xargs -0 shasum; fi
+} | shasum | cut -d' ' -f1 )
+
+if [ -d "$APP" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$stamp" ] && codesign --verify --strict "$APP" 2>/dev/null; then
+  echo "Up to date $APP"; exit 0
+fi
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Vane" "$APP/Contents/MacOS/Vane"
 # SwiftPM resource bundles (WebEngine js, ContentBlocking lists, …)
-for b in "$BIN_DIR"/*.bundle; do
-  [ -e "$b" ] && cp -R "$b" "$APP/Contents/Resources/"
-done
+for b in "${BUNDLES[@]}"; do cp -R "$b" "$APP/Contents/Resources/"; done
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # Development builds get their own identity (bundle ID, data folder, WebKit
 # stores, Keychain items) so they can run beside the installed app safely.
@@ -27,5 +51,6 @@ fi
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 [ -f Resources/launch.m4a ] && cp Resources/launch.m4a "$APP/Contents/Resources/"
 
-codesign --force --sign - --entitlements Resources/Vane.entitlements --options runtime "$APP"
+quiet codesign --force --sign - --entitlements Resources/Vane.entitlements --options runtime "$APP"
+echo "$stamp" > "$STAMP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
