@@ -172,6 +172,13 @@ import Testing
         #expect(out.isEmpty)
     }
 
+    @Test func groupedTabsSleepLikeToday() {
+        let grouped = tab(90, tier: .pinned)
+        let loosePinned = tab(90, tier: .pinned)
+        let out = HibernationPolicy.balanced.tabsToSleep([grouped, loosePinned], foreground: [], grouped: [grouped.id], pressure: .normal, now: now)
+        #expect(out == [grouped.id])
+    }
+
     @Test func pressureShortensTimeoutAndCriticalTakesPinned() {
         let t10 = tab(10), pinned = tab(1, tier: .pinned)
         #expect(HibernationPolicy.balanced.tabsToSleep([t10], foreground: [], pressure: .normal, now: now).isEmpty)

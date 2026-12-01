@@ -147,7 +147,8 @@ public final class TabRuntime {
         for (id, t) in tabs { store.update(id) { $0.activity = t.activity } }
         let records = tabs.keys.compactMap { store.tabs[$0] }.filter { !$0.isSleeping }
         let policy = onBattery ? hibernation.onBattery() : hibernation
-        let victims = policy.tabsToSleep(records, foreground: foreground, pressure: pressure, now: now)
+        let grouped = Set(store.spaces.flatMap { $0.folders.flatMap(\.tabs) })
+        let victims = policy.tabsToSleep(records, foreground: foreground, grouped: grouped, pressure: pressure, now: now)
         for id in victims { await sleep(id) }
     }
 }

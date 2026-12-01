@@ -42,14 +42,16 @@ public struct HibernationPolicy: Sendable, Equatable {
     /// - Parameters:
     ///   - tabs: every tab in every window.
     ///   - foreground: tabs currently on screen (selected in a window); never slept.
-    public func tabsToSleep(_ tabs: [TabRecord], foreground: Set<TabID>, pressure: MemoryPressure, now: Date) -> [TabID] {
+    ///   - grouped: tabs inside a folder. Folders live in Pinned, but grouping isn't pinning,
+    ///     so these sleep like Today tabs.
+    public func tabsToSleep(_ tabs: [TabRecord], foreground: Set<TabID>, grouped: Set<TabID> = [], pressure: MemoryPressure, now: Date) -> [TabID] {
         let candidates = tabs
             .filter { !$0.isSleeping && !foreground.contains($0.id) }
             .filter { tab in
                 if !tab.activity.isEmpty { return false }
                 if let host = tab.url?.host(), neverSleepHosts.contains(host) { return false }
-                // Pinned and favorite tabs stay live unless memory is critical.
-                if tab.tier != .today && pressure < .critical { return false }
+                // Loose pinned and favorite tabs stay live unless memory is critical.
+                if tab.tier != .today && !grouped.contains(tab.id) && pressure < .critical { return false }
                 return true
             }
             .sorted { $0.lastActive < $1.lastActive }
