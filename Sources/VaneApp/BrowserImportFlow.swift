@@ -267,10 +267,18 @@ extension AppServices {
         return FileManager.default.homeDirectoryForCurrentUser
     }
 
-    func presentBrowserImport() {
+    /// `arcOnly` (Settings → Spaces) offers just Arc, and says so when Arc isn't on this Mac.
+    func presentBrowserImport(arcOnly: Bool = false) {
         let home = Self.arcHome
         let arc = ArcPreview.load(home: home)
-        let others = ImportSources.detect(home: home).filter { $0.kind != .arcSidebar }
+        let others = arcOnly ? [] : ImportSources.detect(home: home).filter { $0.kind != .arcSidebar }
+        if arcOnly, arc == nil {
+            let alert = NSAlert()
+            alert.messageText = "Arc not found"
+            alert.informativeText = "Vane looks for Arc’s data in ~/Library/Application Support/Arc. Open Arc once on this Mac, then try again."
+            alert.runModal()
+            return
+        }
         guard arc != nil || !others.isEmpty else {
             let alert = NSAlert()
             alert.messageText = "No other browsers found"
@@ -284,7 +292,7 @@ extension AppServices {
             let choices = options.choices
             Task { await self.runBrowserImport(choices, arc: arc) }
         }
-        if let window = frontController?.window { alert.beginSheetModal(for: window, completionHandler: run) }
+        if let window = NSApp.keyWindow ?? frontController?.window { alert.beginSheetModal(for: window, completionHandler: run) }
         else { run(alert.runModal()) }
     }
 
