@@ -550,6 +550,7 @@ public final class SidebarViewController: NSViewController {
         strip.layer?.removeAnimation(forKey: "page")
         swiping = true
         var warmed = false
+        var detentArmed = true
         var samples: [(t: CFTimeInterval, amount: CGFloat)] = []
         // gestureAmount > 0 is a swipe to the right, which reveals the space on the left.
         event.trackSwipeEvent(options: [.lockDirection, .clampGestureAmount],
@@ -560,6 +561,16 @@ public final class SidebarViewController: NSViewController {
                 let neighbour = amount > 0 ? index - 1 : index + 1
                 if neighbour >= 0, neighbour < count {
                     self.delegate?.sidebarSwipeProgress(from: index, to: neighbour, fraction: min(1, Double(abs(amount))))
+                }
+                // Buzz while the fingers are still on the glass, as the drag crosses the commit point
+                // (the release decides with the same 0.35); re-arms if dragged back, like a detent.
+                if phase != .ended, phase != .cancelled {
+                    if detentArmed, abs(amount) >= 0.35, neighbour >= 0, neighbour < count {
+                        detentArmed = false
+                        TrackpadHaptics.spaceChanged()
+                    } else if abs(amount) < 0.25 {
+                        detentArmed = true
+                    }
                 }
                 if !warmed, abs(amount) > 0.3, neighbour >= 0, neighbour < count {
                     warmed = true

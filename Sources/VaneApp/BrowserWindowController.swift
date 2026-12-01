@@ -97,7 +97,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var visibleTabs: [TabID] = []
 
     private func setWindowSpace(_ id: UUID) {
-        if id != spaceID { TrackpadHaptics.spaceChanged() }
         spaceID = id
         store.currentSpaceID = id
     }

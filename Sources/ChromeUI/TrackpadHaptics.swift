@@ -3,9 +3,10 @@ import AppKit
 /// Space-switch haptic. AppKit's NSHapticFeedbackManager has three faint patterns and no intensity,
 /// so this drives the built-in Force Touch trackpad's actuator through the private MultitouchSupport
 /// framework (unsandboxed app, dlopen'd at runtime) and falls back to AppKit if any of it is missing.
-/// The Taptic Engine moves the whole glass, so no API can place the buzz under a finger.
+/// The Taptic Engine moves the whole glass and is felt only through fingers touching it, so this must fire
+/// mid-gesture (see Sidebar.trackSwipe), never after the fingers lift.
 @MainActor
-enum TrackpadHaptics {
+public enum TrackpadHaptics {
     private typealias CreateList = @convention(c) () -> Unmanaged<CFArray>?
     private typealias GetID = @convention(c) (UnsafeRawPointer, UnsafeMutablePointer<UInt64>) -> Int32
     private typealias IsBuiltIn = @convention(c) (UnsafeRawPointer) -> Bool
@@ -18,7 +19,7 @@ enum TrackpadHaptics {
     private static var tried = false
 
     /// A firm double thunk: the actuator's strongest click (id 6) twice, 30 ms apart.
-    static func spaceChanged() {
+    public static func spaceChanged() {
         if fire() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { _ = fire() }
         } else {
