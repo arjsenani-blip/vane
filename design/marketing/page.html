@@ -18,6 +18,14 @@
     box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 0 160px 20px rgba(139,92,246,.55), 0 60px 140px rgba(0,0,0,.7); }
   .shot img { display: block; width: 100%; }
 
+  .stage { position: relative; width: 1300px; margin: 70px auto 0; }
+  .stage .shot { margin: 0; }
+  .lens { position: absolute; left: -70px; top: -10px; width: 440px; height: 450px; border-radius: 26px; z-index: 2;
+    background: url(themed.png) no-repeat 0 0 / 2060px auto; box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 0 0 8px rgba(255,255,255,.06), 0 40px 90px rgba(0,0,0,.65), 0 0 120px rgba(167,139,250,.45); }
+  .callout { position: absolute; z-index: 3; display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 600; color: #fff; white-space: nowrap; }
+  .callout::before { content: ""; width: 54px; height: 2px; background: linear-gradient(90deg, rgba(255,255,255,.9), rgba(255,255,255,.2)); }
+  .callout span { padding: 9px 18px; border-radius: 999px; background: rgba(20,14,30,.72); box-shadow: 0 0 0 1px rgba(255,255,255,.22); backdrop-filter: blur(12px); }
+
   /* stats */
   #stats { padding: 110px 120px 120px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; text-align: left; }
   .stat .num { font-size: 92px; font-weight: 700; letter-spacing: -.04em; line-height: 1; }
@@ -32,7 +40,7 @@
   .tile .pic img { display: block; width: 100%; }
   .w3 { grid-column: span 3; } .w2 { grid-column: span 2; } .w6 { grid-column: span 6; } .w4 { grid-column: span 4; }
   .tall .pic { height: 470px; } .w6 .pic { height: 640px; } .w6 .pic img { height: 100%; object-fit: cover; object-position: left top; } .tall .pic img { height: 100%; object-fit: cover; object-position: left top; }
-  .w6 .pic.combo { position: relative; height: auto; } .w6 .combo img { height: auto; } .combo::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,255,.4); } .combo .pal { position: absolute; inset: 0; z-index: 1; clip-path: inset(21.8% 26.25% 42.2% 26.25% round 14px); filter: drop-shadow(0 20px 40px rgba(0,0,0,.25)); }
+  .w6 .pic.combo { position: relative; height: auto; } .w6 .combo img { height: auto; } .combo::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,255,.12); } .combo .pal { position: absolute; inset: 0; z-index: 1; clip-path: inset(21.8% 26.25% 42.2% 26.25% round 14px); filter: drop-shadow(0 20px 40px rgba(0,0,0,.25)); }
   .small { padding-bottom: 48px; }
   .small .big { font-size: 56px; font-weight: 700; letter-spacing: -.04em; margin-top: 18px; }
   .keys { display: flex; gap: 12px; margin-top: 30px; }
@@ -48,7 +56,14 @@
   <div class="eyebrow">Vane 1.0 · for macOS</div>
   <h1>Browse <span class="grad">lighter.</span></h1>
   <div class="sub">Vertical tabs, spaces and a command palette. <span>Native, private, 40&nbsp;MB idle.</span></div>
-  <div class="shot"><img src="themed.png"></div>
+  <div class="stage">
+    <div class="shot"><img src="themed.png"></div>
+    <div class="lens"></div>
+    <div class="callout" style="left:370px;top:29px"><span>Spaces</span></div>
+    <div class="callout" style="left:370px;top:84px"><span>Favorites</span></div>
+    <div class="callout" style="left:370px;top:169px"><span>Folders</span></div>
+    <div class="callout" style="left:370px;top:359px"><span>Vertical tabs</span></div>
+  </div>
 </section>
 
 <section id="stats">
