@@ -1,11 +1,28 @@
-# Vane
+<p align="center">
+  <img alt="Vane 1.0 for macOS. Browse lighter. Vertical tabs, spaces and a command palette. Native, private, 40 MB idle." src="docs/marketing/hero.png">
+</p>
 
-A privacy-first, keyboard-driven browser for macOS in the spirit of Arc: a sidebar of vertical tabs, spaces you swipe between, folders, and a command palette. Native Swift and AppKit on the system WebKit, so it idles at 0% CPU and about 40 MB and feels like a Mac app.
+<h1 align="center">Vane</h1>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/vane-1.0-dark.png">
-  <img alt="Vane 1.0: space rail, favorites, folders and Today tabs in the sidebar, with the address bar above the page" src="docs/design/vane-1.0-light.png">
-</picture>
+<p align="center">
+  A privacy-first, keyboard-driven browser for macOS in the spirit of Arc.<br>
+  Native Swift and AppKit on the system WebKit, so it idles at 0% CPU and about 40&nbsp;MB and feels like a Mac app.
+</p>
+
+<p align="center">
+  <a href="https://github.com/arjsenani-blip/vane/releases/latest"><img alt="Download Vane 1.0" src="https://img.shields.io/github/v/release/arjsenani-blip/vane?label=Download&style=for-the-badge&color=8b5cf6"></a>
+  <img alt="macOS 15.4+" src="https://img.shields.io/badge/macOS-15.4%2B-111?style=for-the-badge&logo=apple">
+  <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?style=for-the-badge&logo=swift&logoColor=white">
+  <img alt="Zero telemetry" src="https://img.shields.io/badge/telemetry-zero-10b981?style=for-the-badge">
+</p>
+
+<p align="center">
+  <img alt="0.6 s launch to first window. 40 MB app process at idle. Half the total memory of Edge with the same five sites. Zero telemetry." src="docs/marketing/stats.png">
+</p>
+
+<p align="center">
+  <img alt="Command palette, reader mode, dark mode, privacy protections, sleeping tabs and swipeable spaces" src="docs/marketing/features.png">
+</p>
 
 > This repository previously held a Chromium/Helium-based prototype. It is preserved on the [`helium-archive`](../../tree/helium-archive) branch.
 
