@@ -30,13 +30,20 @@ enum DataMigration {
             try? fm.moveItem(at: old, to: new)
             return
         }
-        // Both exist: the new folder can only hold caches a development build made before the
-        // move (filters, favicons), so the old folder's items win.
+        // Both exist. Nothing in the Vane folder is ever replaced: on 2026-11-14 an old Aegis
+        // build recreated an empty Aegis folder and this step overwrote the real session and
+        // history with it. Items Vane lacks move in; clashing ones are parked, not deleted.
         let items = (try? fm.contentsOfDirectory(at: old, includingPropertiesForKeys: nil)) ?? []
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let parked = new.appending(path: "Aegis leftovers \(stamp)", directoryHint: .isDirectory)
         for item in items {
             let dest = new.appending(path: item.lastPathComponent)
-            if fm.fileExists(atPath: dest.path) { try? fm.removeItem(at: dest) }
-            try? fm.moveItem(at: item, to: dest)
+            if !fm.fileExists(atPath: dest.path) {
+                try? fm.moveItem(at: item, to: dest)
+            } else {
+                try? fm.createDirectory(at: parked, withIntermediateDirectories: true)
+                try? fm.moveItem(at: item, to: parked.appending(path: item.lastPathComponent))
+            }
         }
         if ((try? fm.contentsOfDirectory(atPath: old.path)) ?? []).isEmpty {
             try? fm.removeItem(at: old)

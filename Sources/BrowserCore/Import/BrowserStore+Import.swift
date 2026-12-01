@@ -18,6 +18,18 @@ public enum ImportPolicy {
     public static let bookmarksSpaceHue = 0.09
 }
 
+/// Which cookie jar (profile) imported spaces use.
+public enum ImportProfileMode: Sendable, Equatable {
+    /// Every new space shares the current space's profile.
+    case shared
+    /// Every created space gets its own profile.
+    case perSpace
+    /// One profile per source-browser profile (Arc "Default", "Profile 1", …):
+    /// spaces that shared cookies in Arc share them in Vane. Spaces without a
+    /// source profile (bookmarks) use the current profile.
+    case perSourceProfile
+}
+
 public struct SpaceRename: Sendable, Equatable {
     public var spaceID: UUID
     public var name: String
@@ -39,6 +51,10 @@ public struct ImportSummary: Sendable, Equatable {
     public var duplicatesSkipped = 0
     /// Bookmarks beyond `ImportPolicy.pinnedLimit`.
     public var overCapSkipped = 0
+    public var foldersAdded = 0
+    /// The Vane profile each source profile landed in (`.perSourceProfile` and
+    /// `.shared`), for importing that profile's cookies.
+    public var profileIDsBySource: [String: UUID] = [:]
     public var warnings: [String] = []
 
     public var tabsAdded: Int { favoritesAdded + pinnedAdded + todayAdded }
@@ -54,7 +70,9 @@ extension ImportPlan {
         var favoriteKeys: Set<String> = []
         var pinned: [PlannedTab] = []
         for b in bookmarks {
-            let tab = PlannedTab(title: b.title, url: b.url, folderPath: b.folderPath)
+            // Folders rebuild in the sidebar; the bar's own name isn't one.
+            let path = b.root == .bar ? Array(b.folderPath.dropFirst()) : b.folderPath
+            let tab = PlannedTab(title: b.title, url: b.url, folderPath: path)
             if b.isTopLevelOfBar, favorites.count < ImportPolicy.favoritesLimit,
                favoriteKeys.insert(ImportURL.dedupeKey(b.url)).inserted {
                 favorites.append(tab)
@@ -81,6 +99,14 @@ extension BrowserStore {
     ///   current space's profile.
     @discardableResult
     public func apply(_ plan: ImportPlan, newProfilesPerSpace: Bool) -> ImportSummary {
+        apply(plan, profiles: newProfilesPerSpace ? .perSpace : .shared)
+    }
+
+    /// Like `apply(_:newProfilesPerSpace:)`, and also rebuilds pinned folders
+    /// (up to `Space.maxFolderDepth` deep), applies each space's gradient and
+    /// icon, and maps source profiles to Vane profiles per `profiles`.
+    @discardableResult
+    public func apply(_ plan: ImportPlan, profiles mode: ImportProfileMode) -> ImportSummary {
         var summary = ImportSummary()
         summary.warnings = plan.warnings
 
@@ -91,6 +117,7 @@ extension BrowserStore {
         guard !planned.isEmpty else { return summary }
 
         let originalSpaceID = currentSpaceID
+        let currentProfile = currentSpace.profileID
         var reusable: UUID? = (spaces.count == 1 && currentSpace.allTabs.isEmpty) ? currentSpace.id : nil
 
         for (space, pinnedCap) in planned {
@@ -103,12 +130,26 @@ extension BrowserStore {
                    existing.name != space.name || existing.accentHue != space.hue {
                     renameSpace(reuse, name: space.name, accentHue: space.hue)
                 }
+                if let source = space.sourceProfile, mode != .perSpace {
+                    summary.profileIDsBySource[source] = summary.profileIDsBySource[source] ?? currentProfile
+                }
             } else {
-                // addSpace derives a shared profile from the current space.
                 currentSpaceID = originalSpaceID
-                targetID = addSpace(name: space.name, accentHue: space.hue, newProfile: newProfilesPerSpace).id
+                switch (mode, space.sourceProfile) {
+                case (.perSpace, _):
+                    targetID = addSpace(name: space.name, accentHue: space.hue, newProfile: true).id
+                case (.perSourceProfile, let source?):
+                    let profile = summary.profileIDsBySource[source] ?? addProfile(name: space.name)
+                    summary.profileIDsBySource[source] = profile
+                    targetID = addSpace(name: space.name, accentHue: space.hue, profileID: profile).id
+                default:
+                    if let source = space.sourceProfile { summary.profileIDsBySource[source] = summary.profileIDsBySource[source] ?? currentProfile }
+                    targetID = addSpace(name: space.name, accentHue: space.hue, profileID: currentProfile).id
+                }
                 summary.createdSpaceIDs.append(targetID)
             }
+            if let theme = space.theme { setTheme(theme, for: targetID) }
+            if let icon = space.icon { setIcon(icon, for: targetID) }
 
             var seen = Set((spaces.first { $0.id == targetID }?.allTabs ?? []).compactMap { tabs[$0]?.url.map(ImportURL.dedupeKey) })
             func fresh(_ list: [PlannedTab], cap: Int? = nil) -> [PlannedTab] {
@@ -125,7 +166,8 @@ extension BrowserStore {
             let pinned = fresh(space.pinned, cap: pinnedCap)
             let today = fresh(space.today)
             for tab in favorites { addSleepingTab(tab, tier: .favorite, in: targetID) }
-            for tab in pinned { addSleepingTab(tab, tier: .pinned, in: targetID) }
+            let pinnedIDs = pinned.map { addSleepingTab($0, tier: .pinned, in: targetID) }
+            summary.foldersAdded += rebuildFolders(Array(zip(pinned, pinnedIDs)), in: targetID)
             // `.today` inserts at the top, so add in reverse to keep source order.
             for tab in today.reversed() { addSleepingTab(tab, tier: .today, in: targetID) }
             summary.favoritesAdded += favorites.count
@@ -140,11 +182,51 @@ extension BrowserStore {
         return summary
     }
 
-    private func addSleepingTab(_ tab: PlannedTab, tier: TabTier, in spaceID: UUID) {
+    @discardableResult
+    private func addSleepingTab(_ tab: PlannedTab, tier: TabTier, in spaceID: UUID) -> TabID {
         let id = openTab(tab.url, tier: tier, select: false, in: spaceID)
         update(id) { record in
             record.isSleeping = true
             record.title = tab.title
         }
+        return id
+    }
+
+    /// Puts freshly pinned tabs into nested folders following their
+    /// `folderPath`, after whatever Pinned already holds. Folders deeper than
+    /// `Space.maxFolderDepth` fold into the deepest allowed one. New folders
+    /// start collapsed. Returns the number of folders created.
+    private func rebuildFolders(_ tabs: [(PlannedTab, TabID)], in spaceID: UUID) -> Int {
+        guard tabs.contains(where: { !$0.0.folderPath.isEmpty }),
+              let space = spaces.first(where: { $0.id == spaceID }) else { return 0 }
+        let newIDs = Set(tabs.map(\.1))
+        // Top-level slots already taken: older loose tabs and folders.
+        var topCount = space.pinnedEntries.filter { if case .tab(let t) = $0 { !newIDs.contains(t) } else { true } }.count
+        var created: [Folder] = []
+        var index: [String: Int] = [:]          // folder key path → index in `created`
+        var entryCount: [Int: Int] = [:]        // created index → entries inside it so far
+        for (tab, id) in tabs {
+            let names = Array(tab.folderPath.prefix(Space.maxFolderDepth))
+            let keys = tab.folderKeys.count == tab.folderPath.count ? Array(tab.folderKeys.prefix(names.count)) : names
+            var parent: Int?
+            for level in names.indices {
+                let key = keys[0...level].joined(separator: "\u{1}")
+                if let existing = index[key] { parent = existing; continue }
+                let position: Int
+                if let p = parent { position = entryCount[p, default: 0]; entryCount[p, default: 0] += 1 }
+                else { position = topCount; topCount += 1 }
+                created.append(Folder(name: names[level], isExpanded: false, position: position, parentID: parent.map { created[$0].id }))
+                index[key] = created.count - 1
+                parent = created.count - 1
+            }
+            if let p = parent {
+                created[p].tabs.append(id)
+                entryCount[p, default: 0] += 1
+            } else {
+                topCount += 1
+            }
+        }
+        mutateSpace(spaceID) { $0.folders += created }
+        return created.count
     }
 }

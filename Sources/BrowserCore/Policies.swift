@@ -19,6 +19,18 @@ public struct HibernationPolicy: Sendable, Equatable {
 
     public static let balanced = HibernationPolicy(idleTimeout: 30 * 60, pressuredTimeout: 5 * 60, maxLiveBackgroundTabs: 12, neverSleepHosts: [])
 
+    /// A tighter copy for running on battery or in Low Power Mode: background
+    /// tabs sleep after at most 10 minutes (3 under pressure) and at most 4
+    /// stay live. Every live tab is a WebContent process that keeps waking the
+    /// CPU for timers, sockets and animations even when it's off screen.
+    public func onBattery() -> HibernationPolicy {
+        var p = self
+        p.idleTimeout = min(idleTimeout, 10 * 60)
+        p.pressuredTimeout = min(pressuredTimeout, 3 * 60)
+        p.maxLiveBackgroundTabs = min(maxLiveBackgroundTabs, 4)
+        return p
+    }
+
     public init(idleTimeout: TimeInterval, pressuredTimeout: TimeInterval, maxLiveBackgroundTabs: Int, neverSleepHosts: Set<String>) {
         self.idleTimeout = idleTimeout
         self.pressuredTimeout = pressuredTimeout
@@ -30,14 +42,16 @@ public struct HibernationPolicy: Sendable, Equatable {
     /// - Parameters:
     ///   - tabs: every tab in every window.
     ///   - foreground: tabs currently on screen (selected in a window); never slept.
-    public func tabsToSleep(_ tabs: [TabRecord], foreground: Set<TabID>, pressure: MemoryPressure, now: Date) -> [TabID] {
+    ///   - grouped: tabs inside a folder. Folders live in Pinned, but grouping isn't pinning,
+    ///     so these sleep like Today tabs.
+    public func tabsToSleep(_ tabs: [TabRecord], foreground: Set<TabID>, grouped: Set<TabID> = [], pressure: MemoryPressure, now: Date) -> [TabID] {
         let candidates = tabs
             .filter { !$0.isSleeping && !foreground.contains($0.id) }
             .filter { tab in
                 if !tab.activity.isEmpty { return false }
                 if let host = tab.url?.host(), neverSleepHosts.contains(host) { return false }
-                // Pinned and favorite tabs stay live unless memory is critical.
-                if tab.tier != .today && pressure < .critical { return false }
+                // Loose pinned and favorite tabs stay live unless memory is critical.
+                if tab.tier != .today && !grouped.contains(tab.id) && pressure < .critical { return false }
                 return true
             }
             .sorted { $0.lastActive < $1.lastActive }

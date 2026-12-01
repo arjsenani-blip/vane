@@ -71,7 +71,7 @@ public final class TopTabBar: NSView {
         let old = state
         state = new
         back.isEnabled = new.canGoBack
-        downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.neon(from: new.current?.theme.bottom ?? ThemeColor(r: 1, g: 0, b: 0)))
+        downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.downloadIndicator)
         if downloadsButton.isHidden == new.downloadsShown { downloadsButton.isHidden = !new.downloadsShown }
         forward.isEnabled = new.canGoForward
         reload.image = NSImage(systemSymbolName: new.isLoading ? "xmark" : "arrow.clockwise", accessibilityDescription: new.isLoading ? "Stop" : "Reload")
@@ -91,7 +91,7 @@ public final class TopTabBar: NSView {
     }
 
     private func chip(_ row: SidebarState.Row, compact: Bool) -> TabChip {
-        let c = TabChip(row: row, selected: row.id == state.selected, hue: state.accentHue, compact: compact, fill: state.style.selectionFill)
+        let c = TabChip(row: row, selected: row.id == state.selected, compact: compact, style: state.style)
         c.onSelect = { [weak self] in self?.delegate?.sidebarSelect(row.id) }
         c.onClose = { [weak self] in self?.delegate?.sidebarClose(row.id) }
         c.menuProvider = { [weak self] in self?.delegate?.sidebarContextMenu(for: row.id) }
@@ -111,24 +111,31 @@ final class TabChip: NSView {
     var onClose: (() -> Void)?
     var menuProvider: (() -> NSMenu?)?
     private let selected: Bool
-    private let hue: Double
+    private let compact: Bool
     private let close = NSButton()
     private var tracking: NSTrackingArea?
 
-    private let fill: NSColor
+    private let style: SidebarStyle
 
-    init(row: SidebarState.Row, selected: Bool, hue: Double, compact: Bool, fill: NSColor) {
+    init(row: SidebarState.Row, selected: Bool, compact: Bool, style: SidebarStyle) {
         id = row.id
-        self.fill = fill
+        self.style = style
         self.selected = selected
-        self.hue = hue
+        self.compact = compact
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Tokens.Radius.tabRow
         layer?.cornerCurve = .continuous
         let icon = NSImageView()
-        icon.image = Favicons.shared.cached(for: row.url) ?? Favicons.placeholder()
-        if Favicons.shared.cached(for: row.url) == nil { Favicons.shared.load(for: row.url) { if let i = $0 { icon.image = i } } }
+        icon.wantsLayer = true
+        icon.layer?.cornerRadius = 3.5
+        let setIcon: (NSImage) -> Void = { image in
+            let (shown, plate) = style.onDark ? Favicons.onDark(image) : (image, false)
+            icon.image = shown
+            icon.layer?.backgroundColor = plate ? NSColor.white.withAlphaComponent(0.88).cgColor : nil
+        }
+        setIcon(Favicons.shared.cached(for: row.url) ?? Favicons.placeholder())
+        if Favicons.shared.cached(for: row.url) == nil { Favicons.shared.load(for: row.url) { if let i = $0 { setIcon(i) } } }
         let label = NSTextField(labelWithString: row.title)
         label.font = .systemFont(ofSize: 12, weight: selected ? .medium : .regular)
         label.textColor = .labelColor
@@ -144,20 +151,25 @@ final class TabChip: NSView {
         for v in [icon, label, close] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 28),
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: compact ? 8 : 10),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16), icon.heightAnchor.constraint(equalToConstant: 16),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            close.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 4),
-            close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            close.centerYAnchor.constraint(equalTo: centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 16),
         ])
         if compact {
+            // Icon only: the hidden label and close button must not take part in the
+            // layout (their constraints overflowed 32 pt and squashed the icon to a dot).
+            icon.centerXAnchor.constraint(equalTo: centerXAnchor).isActive = true
             widthAnchor.constraint(equalToConstant: 32).isActive = true
             close.isHidden = true
         } else {
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor),
+                close.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 4),
+                close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+                close.centerYAnchor.constraint(equalTo: centerYAnchor),
+                close.widthAnchor.constraint(equalToConstant: 16),
+            ])
             widthAnchor.constraint(greaterThanOrEqualToConstant: 56).isActive = true
             widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
             let preferred = widthAnchor.constraint(equalToConstant: 200)
@@ -175,7 +187,8 @@ final class TabChip: NSView {
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = (selected ? fill : .clear).cgColor
+        layer?.backgroundColor = (selected ? style.selectionFill : .clear).cgColor
+        Tokens.Elevation.apply(Tokens.Elevation.row, to: layer, visible: selected && !style.onDark)
     }
 
     override func updateTrackingAreas() {
@@ -186,7 +199,7 @@ final class TabChip: NSView {
         tracking = t
     }
 
-    override func mouseEntered(with event: NSEvent) { if (constraints.first { $0.firstAttribute == .width && $0.constant == 32 }) == nil { close.isHidden = false } }
+    override func mouseEntered(with event: NSEvent) { if !compact { close.isHidden = false } }
     override func mouseExited(with event: NSEvent) { close.isHidden = true }
     override func mouseDown(with event: NSEvent) { onSelect?() }
     override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { onClose?() } }

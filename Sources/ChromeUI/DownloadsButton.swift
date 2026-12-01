@@ -5,7 +5,7 @@ import BrowserCore
 
 /// The toolbar downloads control, left of Back. It only exists while there is
 /// something to show: it appears when a download starts, rings its arrow with
-/// a neon progress arc (the space's load-bar colour), flashes a check when a
+/// a soft purple progress arc (Tokens.downloadIndicator), flashes a check when a
 /// file lands, and steps aside a minute after the last one finishes.
 @MainActor
 public final class DownloadsButton: NSView {
@@ -28,7 +28,7 @@ public final class DownloadsButton: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        hover.cornerRadius = 6
+        hover.cornerRadius = Tokens.Radius.control
         hover.opacity = 0
         layer?.addSublayer(hover)
         layer?.addSublayer(stage)
@@ -44,8 +44,8 @@ public final class DownloadsButton: NSView {
         ring.strokeColor = neon.cgColor
         ring.shadowColor = neon.cgColor
         ring.shadowOffset = .zero
-        ring.shadowRadius = 3
-        ring.shadowOpacity = 0.9
+        ring.shadowRadius = 2
+        ring.shadowOpacity = 0.4
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: 24),
             heightAnchor.constraint(equalToConstant: 22),
@@ -157,8 +157,8 @@ public final class DownloadsButton: NSView {
         ripple.lineWidth = 1.5
         ripple.shadowColor = neon.cgColor
         ripple.shadowOffset = .zero
-        ripple.shadowRadius = 4
-        ripple.shadowOpacity = 1
+        ripple.shadowRadius = 3
+        ripple.shadowOpacity = 0.5
         ripple.opacity = 0
         layer?.addSublayer(ripple)
         let grow = CABasicAnimation(keyPath: "transform.scale")
@@ -421,9 +421,9 @@ private struct NeonBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.1))
                 Capsule()
-                    .fill(LinearGradient(colors: [color.opacity(0.55), color, .white.opacity(0.9)], startPoint: .leading, endPoint: .trailing))
+                    .fill(LinearGradient(colors: [color.opacity(0.7), color], startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(4, geo.size.width * fraction))
-                    .shadow(color: color.opacity(0.9), radius: 3)
+                    .shadow(color: color.opacity(0.4), radius: 2)
                     .animation(.easeOut(duration: 0.25), value: fraction)
             }
         }

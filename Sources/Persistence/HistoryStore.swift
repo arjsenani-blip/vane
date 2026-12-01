@@ -50,6 +50,26 @@ public struct InputMatch: Sendable, Hashable {
 }
 
 /// Browsing history: visits, frecency, adaptive input history and FTS5 trigram search.
+/// One URL's history from another browser.
+public struct ImportedHistoryEntry: Sendable, Equatable {
+    public struct Visit: Sendable, Equatable {
+        public var date: Date
+        public var kind: VisitKind
+        public init(date: Date, kind: VisitKind) { self.date = date; self.kind = kind }
+    }
+    public var url: URL
+    public var title: String?
+    public var visitCount: Int
+    public var typedCount: Int
+    public var lastVisit: Date
+    /// The most recent visits (a frecency sample), newest first.
+    public var visits: [Visit]
+    public init(url: URL, title: String?, visitCount: Int, typedCount: Int, lastVisit: Date, visits: [Visit]) {
+        self.url = url; self.title = title; self.visitCount = visitCount
+        self.typedCount = typedCount; self.lastVisit = lastVisit; self.visits = visits
+    }
+}
+
 public actor HistoryStore {
     private let db: Database
     private let now: @Sendable () -> Date
@@ -144,6 +164,36 @@ public actor HistoryStore {
                 """, [.int(kind == .redirect ? 0 : 1), .int(kind == .typed ? 1 : 0), .int(Self.ms(date)), .int(id)])
             try recompute(id: id, at: max(date, now()))
         }
+    }
+
+    /// Merges history from another browser. Idempotent: visits already stored
+    /// (same URL and millisecond) are skipped, and counters take the larger of
+    /// the stored and imported values. Returns the number of new visits.
+    @discardableResult
+    public func importHistory(_ entries: [ImportedHistoryEntry]) throws -> Int {
+        var added = 0
+        let t = now()
+        try db.transaction {
+            for e in entries {
+                guard e.url.scheme == "http" || e.url.scheme == "https" else { continue }
+                let id = try upsertURL(e.url, title: e.title)
+                var fresh = 0
+                for v in e.visits {
+                    let n = try db.run("""
+                        INSERT INTO visits(url_id, ts, kind) SELECT ?, ?, ?
+                        WHERE NOT EXISTS (SELECT 1 FROM visits WHERE url_id = ? AND ts = ?)
+                        """, [.int(id), .int(Self.ms(v.date)), .int(Int64(v.kind.rawValue)), .int(id), .int(Self.ms(v.date))])
+                    if n > 0, v.kind != .redirect { fresh += 1 }
+                    added += n
+                }
+                try db.run("""
+                    UPDATE urls SET visit_count = MAX(visit_count + ?, ?), typed_count = MAX(typed_count, ?),
+                      last_visit = MAX(last_visit, ?) WHERE id = ?
+                    """, [.int(Int64(fresh)), .int(Int64(e.visitCount)), .int(Int64(e.typedCount)), .int(Self.ms(e.lastVisit)), .int(id)])
+                try recompute(id: id, at: t)
+            }
+        }
+        return added
     }
 
     /// Marks the most recent visit of `url` as engaged (view time / keypresses); may lift its bucket.

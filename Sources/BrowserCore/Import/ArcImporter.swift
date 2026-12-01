@@ -95,7 +95,8 @@ public struct ArcImporter: Sendable {
                 pinned: pinned,
                 today: today,
                 sourceProfile: profile,
-                icon: Self.icon(space)
+                icon: Self.icon(space),
+                theme: Self.theme(space)
             ))
         }
 
@@ -201,6 +202,55 @@ public struct ArcImporter: Sendable {
         return found
     }
 
+    /// The space's gradient: the first two distinct colours of a gradient theme,
+    /// or a lighter-to-deeper pair around a single colour. nil without a theme.
+    static func theme(_ space: [String: Any]) -> SpaceTheme? {
+        let customInfo = space["customInfo"] as? [String: Any]
+        guard let theme = customInfo?["windowTheme"] else { return nil }
+        let style = dig(theme, "background", "single", "_0", "style", "color", "_0")
+        var colors: [ThemeColor] = []
+        if let base = dig(style, "blendedGradient", "_0", "baseColors") as? [Any] {
+            colors = base.compactMap(color)
+        }
+        if colors.isEmpty, let single = dig(style, "blendedSingleColor", "_0", "color").flatMap(color) {
+            colors = [single]
+        }
+        if colors.isEmpty {
+            // Unknown shape: collect colours anywhere in the theme, in key order.
+            var budget = 2000
+            func visit(_ node: Any) {
+                guard colors.count < 2, budget > 0 else { return }
+                budget -= 1
+                if let c = color(node) { colors.append(c); return }
+                if let d = node as? [String: Any] { for k in d.keys.sorted() { visit(d[k]!) } }
+                else if let a = node as? [Any] { for v in a { visit(v) } }
+            }
+            visit(style ?? theme)
+        }
+        guard let first = colors.first else { return nil }
+        let second = colors.dropFirst().first { abs($0.r - first.r) + abs($0.g - first.g) + abs($0.b - first.b) > 0.04 }
+        let top: ThemeColor, bottom: ThemeColor
+        if let second {
+            top = first; bottom = second
+        } else {
+            // One colour: a gentle vertical ramp around it.
+            top = first.mixed(with: ThemeColor(r: 1, g: 1, b: 1), 0.12)
+            bottom = first.mixed(with: ThemeColor(r: 0, g: 0, b: 0), 0.14)
+        }
+        let dark = top.mixed(with: bottom, 0.5).luminance < 0.1
+        return SpaceTheme(top: top, bottom: bottom, intensity: dark ? 1 : 0.7)
+    }
+
+    static func color(_ raw: Any?) -> ThemeColor? {
+        guard let c = raw as? [String: Any],
+              let r = (c["red"] as? NSNumber)?.doubleValue,
+              let g = (c["green"] as? NSNumber)?.doubleValue,
+              let b = (c["blue"] as? NSNumber)?.doubleValue else { return nil }
+        if let a = (c["alpha"] as? NSNumber)?.doubleValue, a <= 0 { return nil }
+        func clamp(_ v: Double) -> Double { min(1, max(0, v)) }
+        return ThemeColor(r: clamp(r), g: clamp(g), b: clamp(b))
+    }
+
     static func hue(ofColor raw: Any?) -> Double? {
         guard let c = raw as? [String: Any],
               let r = (c["red"] as? NSNumber)?.doubleValue,
@@ -259,11 +309,11 @@ struct ItemGraph {
     mutating func tabs(under containerID: String) -> [PlannedTab] {
         var result: [PlannedTab] = []
         var visited: Set<String> = [containerID]
-        walk(containerID, path: [], depth: 0, visited: &visited, into: &result)
+        walk(containerID, path: [], keys: [], depth: 0, visited: &visited, into: &result)
         return result
     }
 
-    private mutating func walk(_ id: String, path: [String], depth: Int, visited: inout Set<String>, into result: inout [PlannedTab]) {
+    private mutating func walk(_ id: String, path: [String], keys: [String], depth: Int, visited: inout Set<String>, into result: inout [PlannedTab]) {
         guard depth < Self.maxDepth else { hitDepthLimit = true; return }
         for childID in children(of: id) {
             guard visited.insert(childID).inserted, let item = items[childID] else {
@@ -275,12 +325,12 @@ struct ItemGraph {
                 guard let url = ImportURL.web(tab["savedURL"]) else { skippedNonWeb += 1; continue }
                 // `title` is the user's rename in Arc; `savedTitle` the page title.
                 let title = ImportText.clean(item["title"]) ?? ImportText.clean(tab["savedTitle"]) ?? url.host() ?? url.absoluteString
-                result.append(PlannedTab(title: title, url: url, folderPath: path))
+                result.append(PlannedTab(title: title, url: url, folderPath: path, folderKeys: keys))
             } else if data["list"] != nil {
                 let name = ImportText.clean(item["title"]) ?? "Folder"
-                walk(childID, path: path + [name], depth: depth + 1, visited: &visited, into: &result)
+                walk(childID, path: path + [name], keys: keys + [childID], depth: depth + 1, visited: &visited, into: &result)
             } else if data["splitView"] != nil || data["itemContainer"] != nil {
-                walk(childID, path: path, depth: depth + 1, visited: &visited, into: &result)
+                walk(childID, path: path, keys: keys, depth: depth + 1, visited: &visited, into: &result)
             } else {
                 skippedOther += 1
             }

@@ -13,7 +13,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     var store: BrowserStore { app.store }
     var runtime: TabRuntime { app.runtime }
 
-    private let split = NSSplitViewController()
+    private let split = WideGripSplitViewController()
     private let sidebar = SidebarViewController()
     private let card = ContentCard()
     /// One card per visible tab: just `card` normally, two to four in a split.
@@ -112,6 +112,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var sideItem: NSSplitViewItem!
     private var cardTopToContainer: NSLayoutConstraint!
     private var cardTopToBar: NSLayoutConstraint!
+    private var addressPill: NSView!
+    /// The address, centred in a slim strip above the page (sidebar layout only).
     /// Vertical sidebar (default) or tabs on top.
     var tabsOnTop: Bool {
         get { UserDefaults.standard.bool(forKey: "tabsOnTop") }
@@ -139,6 +141,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         window.delegate = self
 
         sidebar.delegate = self
+        // No divider line: the card floats beside the sidebar on the frame.
+        let splitView = QuietSplitView()
+        splitView.isVertical = true
+        split.splitView = splitView
         let sideItem = NSSplitViewItem(viewController: sidebar)
         self.sideItem = sideItem
         sideItem.minimumThickness = Tokens.Size.sidebarMin
@@ -166,13 +172,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         ])
         cardTopToContainer = panes.topAnchor.constraint(equalTo: container.topAnchor, constant: inset)
         cardTopToBar = panes.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 0)
+        // The address, full width in a slim strip above the page (sidebar layout only).
+        addressPill = sidebar.detachAddressPill()
+        addressPill.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(addressPill)
+        NSLayoutConstraint.activate([
+            addressPill.leadingAnchor.constraint(equalTo: panes.leadingAnchor),
+            addressPill.trailingAnchor.constraint(equalTo: panes.trailingAnchor),
+            addressPill.topAnchor.constraint(equalTo: container.topAnchor, constant: (Tokens.Size.addressStrip - Tokens.Size.addressPill) / 2 - 1),
+            addressPill.heightAnchor.constraint(equalToConstant: Tokens.Size.addressPill),
+        ])
         contentVC.view = container
         let contentItem = NSSplitViewItem(viewController: contentVC)
         contentItem.minimumThickness = 400
 
         split.addSplitViewItem(sideItem)
         split.addSplitViewItem(contentItem)
-        split.splitView.autosaveName = "VaneSplit"
+        split.splitView.autosaveName = "VaneSplit2"   // new name: widths saved under the old cap were stuck at the maximum
         // A plain root view holds the split view, so overlays (palette,
         // banners, toasts) added to contentView sit above it instead of
         // becoming split panes.
@@ -203,7 +219,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             window.setFrame(NSRect(origin: .zero, size: size), display: false)
             window.center()
         }
-        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames VaneSplit") == nil {
+        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames VaneSplit2") == nil {
             split.splitView.setPosition(Tokens.Size.sidebarDefault, ofDividerAt: 0)
         }
 
@@ -250,9 +266,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// Inset the card on the left too when there's no sidebar beside it (tabs on top, or hidden).
     private func updateCardLeading() {
         let alone = tabsOnTop || sidebarHidden
+        addressPill?.isHidden = alone
+        cardTopToContainer?.constant = alone ? CGFloat(app.appearance.cardInset) : Tokens.Size.addressStrip
         panes.superview.flatMap { container in
             container.constraints.first { $0.firstItem === panes && $0.firstAttribute == .leading }
-        }?.constant = alone ? CGFloat(app.appearance.cardInset) : 0
+        }?.constant = CGFloat(app.appearance.cardInset)
     }
 
     // MARK: Store → UI
@@ -296,6 +314,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let live = shownSelection.flatMap { runtime.tab($0) }
         var s = SidebarState()
         s.blockerOn = app.privacy.blockContent
+        s.readerAvailable = live?.isReaderable ?? false
         func row(_ id: TabID) -> SidebarState.Row? {
             guard let t = store.tabs[id] else { return nil }
             let w = runtime.existingTab(id)
@@ -323,7 +342,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 return first
             }
             var page = SidebarState.Page(id: sp.id, name: sp.name, theme: sp.resolvedTheme)
-            page.icon = sp.icon ?? (isPrivateWindow ? "eye.slash" : Space.icons[(visible.firstIndex { $0.id == sp.id } ?? 0) % Space.icons.count])
+            page.icon = sp.icon ?? (isPrivateWindow ? "🕶️" : Space.icons[(visible.firstIndex { $0.id == sp.id } ?? 0) % Space.icons.count])
             page.favorites = sp.favorites.compactMap(row)
             page.pinned = sp.pinned.compactMap(row)
             page.pinnedEntries = sp.pinnedEntries.compactMap { item -> PinnedItem? in
@@ -340,7 +359,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         s.currentIndex = visible.firstIndex { $0.id == space.id } ?? 0
         let active = DownloadCenter.shared.active
         s.activeDownloads = active.count
-        s.downloadsShown = true  // always visible left of Back (replaces the old footer Library icon)
+        s.downloadsShown = true  // always in the toolbar; a ring shows progress while downloading
         if !active.isEmpty {
             let total = active.reduce(Int64(0)) { $0 + max(0, $1.totalBytes) }
             let done = active.reduce(0.0) { $0 + $1.fractionCompleted * Double(max(0, $1.totalBytes)) }
@@ -358,7 +377,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             : window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         style.fontSize = CGFloat(a.fontSize)
         style.rowHeight = CGFloat(a.rowHeight)
-        style.hue = space.accentHue
+        style.hue = Tokens.accentHue
         s.style = style
 
         if let live {
@@ -369,16 +388,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             s.canGoBack = live.canGoBack
             s.canGoForward = live.canGoForward
             s.isLoading = live.isLoading
-            focusCard.setProgress(debugProgress ?? live.progress, loading: debugProgress != nil || live.isLoading, glow: space.resolvedTheme.bottom)
+            focusCard.setProgress(debugProgress ?? live.progress, loading: debugProgress != nil || live.isLoading, color: Tokens.loadingBar(a.loadingBarColor))
             // Gone once the page has painted: finished, or committed a moment ago (some sites never fire load).
             if (!live.isLoading && live.progress >= 1) || live.committedSinceWake.map({ Date().timeIntervalSince($0) > 0.4 }) == true {
                 focusCard.dismissSnapshot()
             }
-            panes.accentHue = space.accentHue
+            panes.accentHue = Tokens.accentHue
         }
         background.set(themes: visible.map(\.resolvedTheme), current: s.currentIndex, keepingAnimation: true)
         topBar.appearance = sidebar.view.appearance
         sidebar.apply(s)
+        // The pill left the sidebar's view tree, so it doesn't inherit its light/dark text.
+        if addressPill.appearance?.name != sidebar.view.appearance?.name { addressPill.appearance = sidebar.view.appearance }
+        // The pill left the sidebar's view tree, so it doesn't inherit its light/dark text.
         if peek.isShown { peekSidebar.apply(s) }
         if tabsOnTop { topBar.apply(s) }
         showSelected()
@@ -394,6 +416,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// here means the next swipe or ⌥⌘[ / ] never builds one mid-animation.
     private func warmNeighbourSpaces() {
         warmWork?.cancel()
+        // On battery, two extra live pages per switch cost more than the 30–60 ms they save.
+        guard !PowerMonitor.shared.saveEnergy else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             let visible = self.visibleSpaces
@@ -425,7 +449,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         var title = t.mediaTitle ?? (t.title.isEmpty ? (store.tabs[id]?.displayTitle ?? "") : t.title)
         if title == t.url?.host(), let file = t.url?.lastPathComponent, !file.isEmpty, file != "/" { title = file.removingPercentEncoding ?? file }
         return NowPlaying(tab: id, title: title, url: t.url, playing: t.mediaState == .playing, hasVideo: t.hasVideo,
-                          artist: t.mediaArtist ?? "", artwork: t.mediaArtwork)
+                          artist: t.mediaArtist ?? "", artwork: t.mediaArtwork,
+                          elapsed: t.mediaElapsed, duration: t.mediaDuration, rate: t.mediaRate, stamp: t.mediaStamp)
     }
 
     var debugSnapshotCovering: Bool { focusCard.isSnapshotCovering }
@@ -445,7 +470,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let focus = tabs.firstIndex(of: id) ?? 0
         let spaceChanged = shownTab.map { store.space(containing: $0)?.id != spaceID } ?? false
         // Pages leaving the screen: snapshot them while they're still painted, for their wake later.
-        for old in visibleTabs where !tabs.contains(old) { runtime.existingTab(old)?.captureSnapshot() }
+        for old in visibleTabs where !tabs.contains(old) {
+            runtime.existingTab(old)?.captureSnapshot()
+            runtime.existingTab(old)?.pictureInPictureIfPlayingVideo()   // keep watching in a floating window
+        }
         arrangePanes(tabs, sizes: group?.sizes ?? [1], vertical: group?.vertical ?? false, focus: focus)
         for t in tabs {
             let wasSleeping = store.tabs[t]?.isSleeping ?? false
@@ -466,6 +494,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
            let responder = window?.firstResponder as? NSView, panes.cards.contains(where: { responder.isDescendant(of: $0) }) {
             window?.makeFirstResponder(view)
         }
+        focusPageIfNothingFocused()
+    }
+
+    /// Give the shown page keyboard focus when nothing else has it. Switching tabs,
+    /// closing the palette or the find bar otherwise leaves the window itself as first
+    /// responder (or the sidebar list), so ⌘C / ⌘V / ⌘A silently go nowhere until the page is clicked.
+    func focusPageIfNothingFocused() {
+        guard let window, let id = shownTab, readerFor != id,
+              let view = runtime.existingTab(id)?.webView, view.window === window else { return }
+        let responder = window.firstResponder
+        let idle = responder == nil || responder === window || responder === window.contentView
+            || ((responder as? NSView).map { $0.window !== window } ?? false)
+            // A click on a sidebar tab row leaves the list focused; the page should get the keys.
+            || ((responder as? NSTableView).map { $0.isDescendant(of: sidebar.view) } ?? false)
+        if idle { window.makeFirstResponder(view) }
     }
 
     private func arrangePanes(_ tabs: [TabID], sizes: [Double], vertical: Bool, focus: Int) {
@@ -546,8 +589,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         palette.onClose = { [weak self] in
             self?.focusCard.setEmptyStateHidden(false)
             self?.pendingSplitWith = nil
+            self?.focusPageIfNothingFocused()
         }
-        palette.show(in: window, over: card, dataSource: source, initialText: initial, hue: windowSpace.accentHue)
+        palette.show(in: window, over: card, dataSource: source, initialText: initial, hue: Tokens.accentHue)
     }
 
     func debugSetPaletteQuery(_ q: String) { palette.model.query = q }
@@ -630,6 +674,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.absoluteString, forType: .string)
         Toast.show("Copied link", in: window)
+    }
+
+    /// Copies the page link with tracking parameters (utm_*, fbclid…) removed.
+    func copyCleanURL() {
+        guard let url = store.selectedTab.flatMap({ runtime.tab($0.id)?.url ?? $0.url }) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString((app.blocking.strippedURL(url) ?? url).absoluteString, forType: .string)
+        Toast.show("Copied clean link", in: window)
+    }
+
+    func moveTabToNextSpace() {
+        guard let id = store.selectedTab?.id, visibleSpaces.count > 1,
+              let i = visibleSpaces.firstIndex(where: { $0.id == store.space(containing: id)?.id }) else { return }
+        let target = visibleSpaces[(i + 1) % visibleSpaces.count]
+        app.move(id, toSpace: target.id)
+        Toast.show("Moved to \(target.name)", in: window)
+    }
+
+    /// The shield popover for the current site, from the address pill (or the window top when it's hidden).
+    func showSiteSettings() {
+        guard let tab = store.selectedTab.flatMap({ runtime.tab($0.id) }), let host = tab.url?.host(), let window else { return }
+        let pillVisible = !tabsOnTop && !sidebarHidden
+        let anchor = pillVisible ? sidebar.addressPill : (window.contentView ?? sidebar.addressPill)
+        SiteSettingsPanel.show(host: host, from: anchor, edge: .minY) { [weak self] reload in
+            guard let self else { return }
+            let exempt = SiteSettingsStore.shared.fingerprintExempt
+            if self.app.privacy.fingerprintExempt != exempt { self.app.privacy.fingerprintExempt = exempt; self.app.applyPrivacy() }
+            tab.webView?.pageZoom = SiteSettingsStore.shared[host].zoom ?? 1
+            if reload { tab.reload() }
+        }
     }
 
     /// Hidden with ⌘S or the button by the traffic lights: the page goes edge to edge, the
@@ -816,6 +890,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func closeFind() {
         findBar?.removeFromSuperview()
         findBar = nil
+        focusPageIfNothingFocused()
     }
 
     // MARK: Window
@@ -843,6 +918,11 @@ extension BrowserWindowController: SidebarDelegate {
     func sidebarOpenInSplit(_ id: TabID) { openInSplit(id) }
 
     func sidebarOpenDownloads(from view: NSView) { toggleDownloads(from: view) }
+    func sidebarSiteSettings() { showSiteSettings() }
+    func sidebarToggleReader() { toggleReader() }
+    func sidebarPreviewImage(for id: TabID) -> NSImage? {
+        id == store.selectedTab?.id ? nil : runtime.tab(id)?.snapshot
+    }
 
     func sidebarTabDragBegan(_ id: TabID) { panes.beginTabDrop() }
 
@@ -935,13 +1015,12 @@ extension BrowserWindowController: SidebarDelegate {
         menu.addItem(colors)
         let iconItem = NSMenuItem(title: "Icon", action: nil, keyEquivalent: "")
         let iconMenu = NSMenu()
-        for symbol in Space.icons {
-            let item = ClosureMenuItem(title: symbol.replacingOccurrences(of: ".", with: " ").capitalized) { [weak self] in
+        for emoji in Space.icons + Space.emoji.filter({ !Space.icons.contains($0) }) {
+            let item = ClosureMenuItem(title: emoji) { [weak self] in
                 guard let self else { return }
-                self.store.setIcon(symbol, for: self.windowSpace.id)
+                self.store.setIcon(emoji, for: self.windowSpace.id)
             }
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            item.state = windowSpace.icon == symbol ? .on : .off
+            item.state = windowSpace.icon == emoji ? .on : .off
             iconMenu.addItem(item)
         }
         iconItem.submenu = iconMenu
@@ -1033,6 +1112,13 @@ extension BrowserWindowController: SidebarDelegate {
         sidebar.beginRenamingFolder(id)
     }
 
+    /// Gathers today's tabs into one folder per category (Social, Video, Code…) with two or more tabs.
+    func groupTabsBySite() {
+        let moved = store.groupTodayByCategory(in: windowSpace.id)
+        refresh()
+        Toast.show(moved == 0 ? "No category has two tabs open yet" : "Grouped \(moved) tabs by category", in: window)
+    }
+
     func sidebarToggleFolder(_ id: UUID) {
         store.updateFolder(id) { $0.isExpanded.toggle() }
     }
@@ -1065,6 +1151,12 @@ extension BrowserWindowController: SidebarDelegate {
             }
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             item.state = (folder.icon ?? "folder") == symbol ? .on : .off
+            iconMenu.addItem(item)
+        }
+        iconMenu.addItem(.separator())
+        for emoji in Space.emoji {
+            let item = ClosureMenuItem(title: emoji) { [weak self] in self?.store.updateFolder(id) { $0.icon = emoji } }
+            item.state = folder.icon == emoji ? .on : .off
             iconMenu.addItem(item)
         }
         icons.submenu = iconMenu
@@ -1113,15 +1205,38 @@ extension BrowserWindowController: SidebarDelegate {
         return menu
     }
 
+    func sidebarCloseFolder(_ id: UUID) {
+        guard let space = store.spaces.first(where: { $0.folders.contains { $0.id == id } }) else { return }
+        let tabs = space.allTabs(inFolder: id)
+        for t in tabs { closeTab(t) }   // closeTab keeps ⇧⌘T history and tells extensions
+        store.deleteFolder(id, closeTabs: true)
+        if !tabs.isEmpty { Toast.show("Closed \(tabs.count) tab\(tabs.count == 1 ? "" : "s") · ⇧⌘T reopens", in: window) }
+    }
+
+    /// The heading's "Clear": every group (closed, ⇧⌘T reopens) and every Today tab (archived,
+    /// searchable in ⌘K). The tab you're on stays, moved to Today; favorites and loose pinned tabs stay.
     func sidebarClearToday() {
         let space = windowSpace
+        if let sel = space.selected, space.folders.contains(where: { $0.tabs.contains(sel) }) {
+            store.removeFromFolder(sel)
+            store.move(sel, to: .today)
+        }
+        var closed = 0
+        for f in windowSpace.folders where f.parentID == nil {
+            let tabs = windowSpace.allTabs(inFolder: f.id)
+            for t in tabs { closeTab(t) }   // keeps ⇧⌘T history and tells extensions
+            store.deleteFolder(f.id, closeTabs: true)
+            closed += tabs.count
+        }
         let removed = store.clearToday(in: space.id)
         for id in removed { runtime.discard(id) }
-        if !removed.isEmpty { Toast.show("Cleared \(removed.count) tab\(removed.count == 1 ? "" : "s") · find them in ⌘K", in: window) }
+        let n = closed + removed.count
+        if n > 0 { Toast.show("Cleared \(n) tab\(n == 1 ? "" : "s") · ⇧⌘T or ⌘K brings them back", in: window) }
     }
 
     func sidebarToggleMedia(_ id: TabID) { runtime.tab(id)?.togglePlayback() }
     func sidebarPictureInPicture(_ id: TabID) { runtime.tab(id)?.togglePictureInPicture() }
+    func sidebarSeekMedia(_ id: TabID, by seconds: Double) { runtime.tab(id)?.seekMedia(by: seconds) }
     func sidebarOpenLibrary(from view: NSView) { openLibrary(from: view) }
 
     func sidebarSwipeProgress(from: Int, to: Int, fraction: Double) {
@@ -1137,7 +1252,7 @@ extension BrowserWindowController: SidebarDelegate {
     }
 
     func openLibrary(from view: NSView? = nil, tab: LibraryModel.Tab? = nil) {
-        library.model.accentHue = store.currentSpace.accentHue
+        library.model.accentHue = Tokens.accentHue
         library.model.items = DownloadCenter.shared.items.map(ChromeUI.LibraryItem.init)
         guard let anchor = view ?? sidebar.view.window.flatMap({ _ in sidebar.view }) else { return }
         library.toggle(relativeTo: anchor, actions: self, tab: tab)
@@ -1184,7 +1299,7 @@ extension BrowserWindowController: SidebarDelegate {
         refresh()
         view?.superview?.layoutSubtreeIfNeeded()
         guard let anchor = view ?? visibleDownloadsButton else { openLibrary(tab: .downloads); return }
-        downloadsPopover.toggle(relativeTo: anchor, actions: self, neon: Tokens.neon(from: store.currentSpace.resolvedTheme.bottom))
+        downloadsPopover.toggle(relativeTo: anchor, actions: self, neon: Tokens.downloadIndicator)
     }
 
     /// A download began in this window: show the button, fly the file into it, then open the list (as Dia does).
@@ -1196,7 +1311,7 @@ extension BrowserWindowController: SidebarDelegate {
         guard let window, window.isVisible, let button = visibleDownloadsButton, let content = window.contentView else { return }
         let openList = { [weak self, weak button] in
             guard let self, let button, self.window?.isKeyWindow == true, !self.downloadsPopover.isShown else { return }
-            self.downloadsPopover.show(relativeTo: button, actions: self, neon: Tokens.neon(from: self.store.currentSpace.resolvedTheme.bottom))
+            self.downloadsPopover.show(relativeTo: button, actions: self, neon: Tokens.downloadIndicator)
         }
         guard !Tokens.Motion.reduceMotion else { button.bump(); openList(); return }
         // A click-through overlay above everything carries the flying icon.
@@ -1441,5 +1556,18 @@ extension BrowserWindowController {
         }
         extensionButtons = map
         sidebar.setExtensionButtons(buttons)
+    }
+}
+
+/// A split view whose divider stays draggable but draws nothing.
+final class QuietSplitView: NSSplitView {
+    override var dividerColor: NSColor { .clear }
+}
+
+/// The divider is an invisible 1 pt line; give it a grab zone the width of the gap before the card.
+final class WideGripSplitViewController: NSSplitViewController {
+    override func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect {
+        let rect = super.splitView(splitView, effectiveRect: proposedEffectiveRect, forDrawnRect: drawnRect, ofDividerAt: dividerIndex)
+        return rect.insetBy(dx: -5, dy: 0)
     }
 }

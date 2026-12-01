@@ -13,21 +13,70 @@ public enum Tokens {
     }
 
     public enum Space {
-        public static let cardInset: CGFloat = 8
+        public static let cardInset: CGFloat = 14
         public static let sidebarPadding: CGFloat = 10
         public static let tabGap: CGFloat = 2
-        public static let sectionGap: CGFloat = 14
+        public static let sectionGap: CGFloat = 16
     }
 
     public enum Size {
-        public static let tabRow: CGFloat = 30
+        public static let tabRow: CGFloat = 28
         public static let favicon: CGFloat = 16
-        public static let favoriteTile: CGFloat = 44
+        public static let favoriteTile: CGFloat = 36
         public static let urlPill: CGFloat = 32
-        public static let sidebarDefault: CGFloat = 248
+        public static let sidebarDefault: CGFloat = 232
         public static let sidebarMin: CGFloat = 200
+        /// The column of space icons down the sidebar's left edge.
+        public static let spaceRail: CGFloat = 44
+        /// The slim strip above the page that holds the centred address pill.
+        public static let addressStrip: CGFloat = 36
+        public static let addressPill: CGFloat = 26
+        public static let addressPillMaxWidth: CGFloat = 560
         public static let sidebarMax: CGFloat = 400
         public static let paletteWidth: CGFloat = 620
+    }
+
+    /// Flat elevation: the page card sits on the frame with a hairline and the
+    /// faintest lift. Increase Contrast drops the shadow.
+    public enum Elevation {
+        public struct Shadow: Sendable { public let opacity: Float; public let radius: CGFloat; public let y: CGFloat }
+        public static let card = Shadow(opacity: 0.07, radius: 6, y: -1)
+        /// A selected row or chip on the light frame.
+        public static let row = Shadow(opacity: 0.09, radius: 1.5, y: -0.5)
+        @MainActor public static func apply(_ s: Shadow, to layer: CALayer?, visible: Bool = true) {
+            let on = visible && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            layer?.shadowOpacity = on ? s.opacity : 0
+            layer?.shadowRadius = s.radius
+            layer?.shadowOffset = CGSize(width: 0, height: s.y)
+        }
+    }
+
+    /// White-based fills over the space gradient (the tinted sidebar).
+    public enum Surface {
+        /// A selected tab, tile or space: a white card lifted off the cream frame
+        /// (with `Elevation.row`), a neutral lift on dark. No hue: tinted fills
+        /// went minty on cream and muddy on charcoal; colour lives in icons.
+        public static func raised(onDark: Bool) -> NSColor {
+            let hc = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            return onDark ? .white.withAlphaComponent(hc ? 0.18 : 0.10) : .white
+        }
+        /// Hover and resting tiles: a faint neutral wash.
+        public static func quiet(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.07) : .black.withAlphaComponent(0.045) }
+        /// Favorite tiles: a soft white card on the light frame, a faint lift on dark.
+        public static func tile(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.06) : .white.withAlphaComponent(0.62) }
+        /// The address pill.
+        public static func pill(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.08) : .white.withAlphaComponent(0.78) }
+        public static func hairline(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.10) : .black.withAlphaComponent(0.08) }
+        /// Light mode: how far the frame leans toward a pastel theme (1 = full colour).
+        /// Low keeps the flat cream frame; only a hint of the space's colour shows.
+        public static let lightThemeStrength: Double = 0.05
+        /// Neutral near-black (Material's #121212 family) for every space in dark mode; the space
+        /// theme isn't mixed in, since even a hint of the teal default read as a green cast.
+        public static let darkBackdrop = ThemeColor(r: 0.071, g: 0.071, b: 0.071)
+        /// Soft warm off-white the light frame is mixed toward (kept only slightly warm; more read as yellow).
+        public static let lightBackdrop = ThemeColor(r: 0.978, g: 0.971, b: 0.960)
+        /// Film grain over the frame: off; the frame is flat paper.
+        public static func grain(dark: Bool) -> Float { 0 }
     }
 
     public enum Motion {
@@ -37,6 +86,9 @@ public enum Tokens {
         /// Space paging spring response: quick and snappy, still critically damped.
         public static let pageResponse: Double = 0.24
         public static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        /// Set by the app while on battery or in Low Power Mode. Purely decorative
+        /// looping animations (the loading shimmer) skip themselves.
+        @MainActor public static var saveEnergy = false
         public static func duration(_ d: TimeInterval) -> TimeInterval { reduceMotion ? reduced : d }
     }
 
@@ -50,10 +102,22 @@ public enum Tokens {
         return NSColor(calibratedHue: hue, saturation: 0.95, brightness: 1, alpha: 1)
     }
 
+    /// The page loading bar: the user's colour as picked, else the purple accent at full neon.
+    public static func loadingBar(_ chosen: ThemeColor?) -> NSColor {
+        guard let c = chosen else { return neon(from: ThemeColor(hue: accentHue, saturation: 1, brightness: 1)) }
+        return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
+    }
+
+    /// One accent for every space (purple), whatever its background theme.
+    public static let accentHue: Double = 0.76
+
+    /// Download ring, check and popover bars: the accent purple, toned down from full neon.
+    public static let downloadIndicator = NSColor(calibratedHue: accentHue, saturation: 0.55, brightness: 0.82, alpha: 1)
+
     public static func accent(hue: Double) -> NSColor {
         NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return NSColor(calibratedHue: hue, saturation: dark ? 0.55 : 0.85, brightness: dark ? 0.85 : 0.55, alpha: 1)
+            return NSColor(calibratedHue: hue, saturation: dark ? 0.42 : 0.85, brightness: dark ? 0.90 : 0.55, alpha: 1)
         }
     }
 

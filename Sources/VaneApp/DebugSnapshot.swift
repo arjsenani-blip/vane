@@ -138,6 +138,10 @@ enum DebugSnapshot {
             if args.contains("--then-select-first") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     if let first = services.store.currentSpace.today.last { services.frontController?.select(first) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        let r = services.frontController?.window?.firstResponder
+                        print("FIRST RESPONDER \(r.map { String(describing: type(of: $0)) } ?? "nil")"); fflush(stdout)
+                    }
                 }
             }
             if args.contains("--click-extension"), let c = services.frontController, let first = services.extensions.extensions.first {
@@ -145,6 +149,16 @@ enum DebugSnapshot {
                 c.window?.makeKeyAndOrderFront(nil)
                 let tab = c.store.currentSpace.selected.flatMap { c.runtime.tab($0) }.map { services.extensionTab($0) }
                 services.extensions.performAction(for: first.id, tab: tab)
+                if args.contains("--reclick-extension") {
+                    // Regression check: click away (popover closes), then click the button again.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        ExtensionPopup.debugCloseLikeClickAway()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            print("RECLICK"); fflush(stdout)
+                            services.extensions.performAction(for: first.id, tab: tab)
+                        }
+                    }
+                }
             }
             if args.contains("--swipe-benchmark"), let c = services.frontController {
                 // Make sure there are three themed spaces with a tab each.
@@ -263,6 +277,7 @@ enum DebugSnapshot {
                 }
             }
             if args.contains("--reader") { services.frontController?.toggleReader() }
+            if args.contains("--find") { services.frontController?.showFind() }
             if args.contains("--split"), let c = services.frontController {
                 // Split the selected tab with the previous one (or the last two opened); --vertical stacks them,
                 // --split3 adds a third pane.

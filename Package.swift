@@ -10,7 +10,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "VaneApp",
-            dependencies: ["BrowserCore", "WebEngine", "ContentBlocking", "Persistence", "Search", "Credentials", "ChromeUI"]
+            dependencies: ["BrowserCore", "WebEngine", "ContentBlocking", "Persistence", "Search", "Credentials", "ChromeUI", "BrowserImport"]
         ),
         .target(name: "BrowserCore"),
         .target(
@@ -26,12 +26,14 @@ let package = Package(
         .target(name: "Persistence", linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "Search", dependencies: ["Persistence", "BrowserCore"]),
         .target(name: "Credentials"),
+        .target(name: "BrowserImport", dependencies: ["Persistence", "Credentials"]),
         .target(name: "ChromeUI", dependencies: ["BrowserCore", "Search"]),
 
         .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore"]),
         .testTarget(name: "SearchTests", dependencies: ["Search", "Persistence"]),
         .testTarget(name: "PersistenceTests", dependencies: ["Persistence"]),
         .testTarget(name: "ContentBlockingTests", dependencies: ["ContentBlocking"]),
+        .testTarget(name: "BrowserImportTests", dependencies: ["BrowserImport", "Persistence", "Credentials"]),
         .testTarget(name: "WebEngineTests", dependencies: ["WebEngine"]),
     ]
 )

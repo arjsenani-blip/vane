@@ -34,6 +34,8 @@ public final class WebTab: NSObject {
     public private(set) var canGoForward = false
     public private(set) var isSecure = false
     public private(set) var isReaderable = false
+    /// The icon the page declares (`<link rel=icon>`), read once per load with the reader probe.
+    public private(set) var declaredIcon: URL?
     public private(set) var activity: TabActivity = []
     public enum MediaState: Sendable { case none, playing, paused }
     public private(set) var mediaState: MediaState = .none
@@ -42,9 +44,24 @@ public final class WebTab: NSObject {
     public private(set) var mediaTitle: String?
     public private(set) var mediaArtist: String?
     public private(set) var mediaArtwork: URL?
+    /// Position when the page last reported it; extrapolate with `mediaRate` while playing.
+    public private(set) var mediaElapsed: Double = 0
+    public private(set) var mediaDuration: Double = 0
+    public private(set) var mediaRate: Double = 1
+    public private(set) var mediaStamp = Date()
 
     public func togglePlayback() {
         webView?.evaluateJavaScript(MediaScript.togglePlayback, in: nil, in: Worlds.media)
+    }
+
+    public func seekMedia(by seconds: Double) {
+        webView?.evaluateJavaScript(MediaScript.seek(by: seconds), in: nil, in: Worlds.media)
+    }
+
+    /// Called when the tab leaves the screen while it plays media.
+    public func pictureInPictureIfPlayingVideo() {
+        guard activity.contains(.playingMedia) else { return }
+        webView?.evaluateJavaScript(MediaScript.autoPictureInPicture, in: nil, in: Worlds.media)
     }
 
     public func togglePictureInPicture() {
@@ -64,7 +81,8 @@ public final class WebTab: NSObject {
         guard let view = webView, view.window != nil, !view.bounds.isEmpty else { return }
         let config = WKSnapshotConfiguration()
         config.afterScreenUpdates = false
-        config.snapshotWidth = NSNumber(value: Double(min(view.bounds.width, 1280)))
+        // 640pt is plenty for the wake cross-fade and hover preview, at a quarter of the memory of full width.
+        config.snapshotWidth = NSNumber(value: Double(min(view.bounds.width, 640)))
         view.takeSnapshot(with: config) { [weak self] image, _ in
             MainActor.assumeIsolated { if let image { self?.snapshot = image } }
         }
@@ -208,6 +226,7 @@ public final class WebTab: NSObject {
             view.observe(\.hasOnlySecureContent) { [weak self] v, _ in MainActor.assumeIsolated { self?.isSecure = v.hasOnlySecureContent; self?.changed() } },
             view.observe(\.cameraCaptureState) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshActivity() } },
             view.observe(\.microphoneCaptureState) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshActivity() } },
+            view.observe(\.fullscreenState) { [weak self] v, _ in MainActor.assumeIsolated { self?.fullscreenChanged(v) } },
         ]
         url = view.url
         title = view.title ?? ""
@@ -216,9 +235,27 @@ public final class WebTab: NSObject {
     private func refreshActivity() {
         guard let view = webView else { return }
         var a = activity.subtracting(.capturing)
-        if view.cameraCaptureState != .none || view.microphoneCaptureState != .none { a.insert(.capturing) }
+        let capturing = view.cameraCaptureState != .none || view.microphoneCaptureState != .none
+        if capturing { a.insert(.capturing) }
+        // A call keeps running at full speed when you switch to another tab (WebKit
+        // otherwise throttles views that leave the window, which stutters outgoing video).
+        // Same for element fullscreen: the page lives in WebKit's own window then, and once a paused
+        // video drops its media assertion the process got suspended and the video went white.
+        let fullscreen = view.fullscreenState != .notInFullscreen
+        view.configuration.preferences.inactiveSchedulingPolicy = capturing || fullscreen ? .none : .suspend
         activity = a
         changed()
+    }
+
+    private func fullscreenChanged(_ view: WKWebView) {
+        refreshActivity()
+        guard view.fullscreenState == .notInFullscreen else { return }
+        // Back in the card: a one-point resize makes WebKit repaint every tile, in case a layer came back blank.
+        DispatchQueue.main.async { [weak view] in
+            guard let view, view.superview != nil else { return }
+            view.setFrameSize(NSSize(width: max(view.frame.width - 1, 0), height: view.frame.height))
+            view.superview?.needsLayout = true   // constraints put it back next pass
+        }
     }
 
     /// Asks WebKit whether media is playing; called before hibernation decisions.
@@ -238,7 +275,10 @@ public final class WebTab: NSObject {
         guard let view = webView else { return }
         view.evaluateJavaScript(ReaderScript.probe, in: nil, in: Worlds.reader) { [weak self] result in
             MainActor.assumeIsolated {
-                if case .success(let value) = result { self?.isReaderable = (value as? Bool) ?? false }
+                if case .success(let value) = result, let pair = value as? [Any] {
+                    self?.isReaderable = (pair.first as? Bool) ?? false
+                    self?.declaredIcon = (pair.last as? String).flatMap(URL.init(string:))
+                }
                 self?.changed()
             }
         }
@@ -304,6 +344,7 @@ extension WebTab: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         provisionalStart = Date()
         isReaderable = false
+        declaredIcon = nil
         dialogsSuppressed = false
         dialogTimes = []
         changed()
@@ -316,8 +357,12 @@ extension WebTab: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if errorPagePending { errorPagePending = false; return }   // no cosmetics, no history entry
         failedURL = nil
+        setFormDirty(false)   // a new page has no typing yet
         committedSinceWake = committedSinceWake ?? Date()
-        if let host = webView.url?.host() { injectCosmetics(host: host) }
+        if let host = webView.url?.host() {
+            injectCosmetics(host: host)
+            webView.pageZoom = SiteSettingsStore.shared[host].zoom ?? 1   // per-site zoom
+        }
         if let url = webView.url { delegate?.webTab(self, didCommit: url, title: webView.title, typed: pendingTyped) }
         pendingTyped = false
     }
@@ -382,6 +427,32 @@ extension WebTab: WKUIDelegate {
         return response
     }
 
+    /// Camera/mic: a remembered answer for the site is used as is; otherwise ask once
+    /// on the tab's window, remembering the answer unless the user unticks it.
+    public func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+        let host = origin.host
+        var site = SiteSettingsStore.shared[host]
+        let wantsCamera = type != .microphone, wantsMic = type != .camera
+        let saved = [wantsCamera ? site.camera : nil, wantsMic ? site.microphone : nil].compactMap { $0 }
+        if saved.count == [wantsCamera, wantsMic].filter({ $0 }).count { return saved.allSatisfy { $0 } ? .grant : .deny }
+        guard let window = webView.window, window.attachedSheet == nil else { return .deny }
+        let what = wantsCamera && wantsMic ? "camera and microphone" : (wantsCamera ? "camera" : "microphone")
+        let alert = NSAlert()
+        alert.messageText = "Allow \(host.isEmpty ? "this page" : host) to use your \(what)?"
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Don't Allow")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Remember for this site"
+        alert.suppressionButton?.state = .on
+        let allow = await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+        if alert.suppressionButton?.state == .on {
+            if wantsCamera { site.camera = allow }
+            if wantsMic { site.microphone = allow }
+            SiteSettingsStore.shared[host] = site
+        }
+        return allow ? .grant : .deny
+    }
+
     public func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
@@ -403,6 +474,10 @@ extension WebTab {
             if let t = body["title"] as? String, !t.isEmpty { mediaTitle = t }
             if let a = body["artist"] as? String { mediaArtist = a }
             if let art = body["art"] as? String, let u = URL(string: art), u.scheme == "https" { mediaArtwork = u }
+            mediaElapsed = (body["ct"] as? Double) ?? 0
+            mediaDuration = (body["dur"] as? Double) ?? 0
+            mediaRate = (body["rate"] as? Double) ?? 1
+            mediaStamp = Date()
             delegate?.webTabDidChange(self)
             return
         }

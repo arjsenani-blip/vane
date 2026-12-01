@@ -172,6 +172,13 @@ import Testing
         #expect(out.isEmpty)
     }
 
+    @Test func groupedTabsSleepLikeToday() {
+        let grouped = tab(90, tier: .pinned)
+        let loosePinned = tab(90, tier: .pinned)
+        let out = HibernationPolicy.balanced.tabsToSleep([grouped, loosePinned], foreground: [], grouped: [grouped.id], pressure: .normal, now: now)
+        #expect(out == [grouped.id])
+    }
+
     @Test func pressureShortensTimeoutAndCriticalTakesPinned() {
         let t10 = tab(10), pinned = tab(1, tier: .pinned)
         #expect(HibernationPolicy.balanced.tabsToSleep([t10], foreground: [], pressure: .normal, now: now).isEmpty)
@@ -179,6 +186,18 @@ import Testing
         let critical = HibernationPolicy.balanced.tabsToSleep([t10, pinned], foreground: [], pressure: .critical, now: now)
         #expect(Set(critical) == [t10.id, pinned.id])
         #expect(critical.first == t10.id) // least recently used first
+    }
+
+    @Test func batteryPolicySleepsSoonerAndKeepsFewerLive() {
+        let t15 = tab(15), t5 = tab(5)
+        let battery = HibernationPolicy.balanced.onBattery()
+        #expect(HibernationPolicy.balanced.tabsToSleep([t15], foreground: [], pressure: .normal, now: now).isEmpty)
+        #expect(battery.tabsToSleep([t15, t5], foreground: [], pressure: .normal, now: now) == [t15.id])
+        let six = (0..<6).map { tab(Double($0)) }
+        #expect(battery.tabsToSleep(six, foreground: [], pressure: .normal, now: now).count == 2)
+        // A shorter user setting is kept, never lengthened.
+        var short = HibernationPolicy.balanced; short.idleTimeout = 2 * 60
+        #expect(short.onBattery().idleTimeout == 2 * 60)
     }
 
     @Test func capsLiveBackgroundTabs() {

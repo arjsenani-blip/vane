@@ -1,5 +1,6 @@
 import SwiftUI
 import BrowserCore
+import ChromeUI
 
 struct AppearancePane: View {
     @Bindable var model: SettingsModel
@@ -19,14 +20,23 @@ struct AppearancePane: View {
                         SettingsChoiceTile(title: mode.title, selected: model.appearance.mode == mode) {
                             model.appearance.mode = mode
                         } thumbnail: {
-                            ModeThumbnail(mode: mode, theme: model.store.currentSpace.resolvedTheme)
+                            ModeThumbnail(mode: mode, theme: model.store.currentSpace.resolvedTheme, tinted: model.appearance.tintWindow)
                         }
                     }
                 }
                 Divider()
                 SettingsToggleRow(title: "Tint window with space color",
-                                  help: "Off uses the plain sidebar.",
+                                  help: "Off keeps the plain cream (or charcoal) frame.",
                                   isOn: $model.appearance.tintWindow)
+                Divider()
+                SettingsRow(title: "Loading bar color", help: "The bar across the top of a loading page, the same in every space.") {
+                    HStack(spacing: 8) {
+                        if model.appearance.loadingBarColor != nil {
+                            Button("Default") { model.appearance.loadingBarColor = nil }.controlSize(.small)
+                        }
+                        ColorPicker("Loading bar color", selection: loadingBarColor, supportsOpacity: false).labelsHidden()
+                    }
+                }
             }
             SettingsCard(title: "Layout", help: "Spacing and sizes in the sidebar and around the page.", fillHeight: true) {
                 // Density on its own line keeps this card's minimum width under
@@ -56,6 +66,14 @@ struct AppearancePane: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var loadingBarColor: Binding<Color> {
+        Binding(get: { Color(nsColor: Tokens.loadingBar(model.appearance.loadingBarColor)) },
+                set: { c in
+                    guard let s = NSColor(c).usingColorSpace(.sRGB) else { return }
+                    model.appearance.loadingBarColor = ThemeColor(r: Double(s.redComponent), g: Double(s.greenComponent), b: Double(s.blueComponent))
+                })
     }
 }
 
@@ -158,6 +176,7 @@ struct BrowserPreview: View {
 private struct ModeThumbnail: View {
     let mode: AppearanceSettings.Mode
     let theme: SpaceTheme
+    var tinted = true
 
     var body: some View {
         switch mode {
@@ -171,7 +190,7 @@ private struct ModeThumbnail: View {
     private func half(_ scheme: ColorScheme) -> some View {
         let dark = scheme == .dark
         return ZStack(alignment: .topLeading) {
-            SpaceGradientView(theme: theme).environment(\.colorScheme, scheme)
+            SpaceGradientView(theme: theme, tinted: tinted).environment(\.colorScheme, scheme)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(0..<3, id: \.self) { i in
                     Capsule().fill((dark ? Color.white : .black).opacity(0.25)).frame(width: CGFloat(18 - i * 3), height: 3)

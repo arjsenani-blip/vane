@@ -23,6 +23,8 @@ public struct PrivacySettings: Sendable, Equatable {
     /// True only when the app carries Apple's browser-passkey entitlement;
     /// otherwise pages are told passkeys are unavailable (see PasskeyShim).
     public var passkeysAvailable = false
+    /// Sites (keys from SiteSettingsStore) the user turned fingerprint protection off for.
+    public var fingerprintExempt: Set<String> = []
     public init() {}
 }
 
@@ -98,7 +100,7 @@ public final class ProfileContext {
             userContent.addUserScript(WKUserScript(source: PasskeyShim.source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         }
         if settings.fingerprintProtection {
-            userContent.addUserScript(WKUserScript(source: Farbling.source(seed: sessionSeed), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+            userContent.addUserScript(WKUserScript(source: Farbling.source(seed: sessionSeed, exempt: settings.fingerprintExempt), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         }
         // Only the 4 KB readerable check runs on every page; Readability and DOMPurify (~110 KB)
         // are injected when Reader actually opens. Both live in the isolated reader world.

@@ -10,10 +10,10 @@ struct TabsPane: View {
         SettingsCard(title: "Tab layout", help: "Switch any time from the View menu or ⌘K.") {
             HStack(spacing: 14) {
                 SettingsChoiceTile(title: "Sidebar", selected: !model.tabsOnTop) { model.tabsOnTop = false } thumbnail: {
-                    LayoutThumbnail(onTop: false, theme: model.store.currentSpace.resolvedTheme)
+                    LayoutThumbnail(onTop: false, theme: model.store.currentSpace.resolvedTheme, tinted: model.appearance.tintWindow)
                 }
                 SettingsChoiceTile(title: "Tabs on top", selected: model.tabsOnTop) { model.tabsOnTop = true } thumbnail: {
-                    LayoutThumbnail(onTop: true, theme: model.store.currentSpace.resolvedTheme)
+                    LayoutThumbnail(onTop: true, theme: model.store.currentSpace.resolvedTheme, tinted: model.appearance.tintWindow)
                 }
             }
             .frame(maxWidth: 360)
@@ -37,7 +37,17 @@ struct TabsPane: View {
                     }
                     .labelsHidden().pickerStyle(.segmented)
                     Text("Tabs playing media, recording or with unsaved forms never sleep.").font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Divider()
+                Toggle(isOn: $model.autoGroup) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Group tabs by category").font(.system(size: 13))
+                        Text("Three tabs of one kind (Social, Video, Code, News…) gather into a folder. ⌘K → Group Tabs by Category does it now.")
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch).controlSize(.small)
             }
             SettingsCard(title: "Search", help: "For anything that isn't a web address.", fillHeight: true) {
                 SettingsRow(title: "Search engine", help: "Results open on \(model.searchEngine.host).", systemImage: "magnifyingglass") {
@@ -72,12 +82,13 @@ struct TabsPane: View {
 private struct LayoutThumbnail: View {
     let onTop: Bool
     let theme: SpaceTheme
+    var tinted = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let page = scheme == .dark ? Color(white: 0.17) : Color.white
         ZStack {
-            SpaceGradientView(theme: theme)
+            SpaceGradientView(theme: theme, tinted: tinted)
             if onTop {
                 VStack(spacing: 4) {
                     HStack(spacing: 3) {

@@ -24,7 +24,16 @@ final class AppServices {
     /// App-wide look (Settings → Appearance). Windows re-theme on change.
     var appearance: AppearanceSettings = {
         guard let data = UserDefaults.standard.data(forKey: "appearance"),
-              let a = try? JSONDecoder().decode(AppearanceSettings.self, from: data) else { return AppearanceSettings() }
+              var a = try? JSONDecoder().decode(AppearanceSettings.self, from: data) else { return AppearanceSettings() }
+        // One-time move to the slim frame (8 pt inset, 8 pt radius, 12.5 pt text); values the user picked stay.
+        if !UserDefaults.standard.bool(forKey: "slimFrame8") {
+            UserDefaults.standard.set(true, forKey: "slimFrame8")
+            let before = a
+            if a.cardInset == 14 { a.cardInset = 8 }
+            if a.cornerRadius == 12 { a.cornerRadius = 8 }
+            if a.fontSize == 13 { a.fontSize = 12.5 }
+            if a != before, let moved = try? JSONEncoder().encode(a) { UserDefaults.standard.set(moved, forKey: "appearance") }
+        }
         return a
     }() {
         didSet {
@@ -56,15 +65,27 @@ final class AppServices {
             privacy.blockContent = false
             if let data = try? JSONEncoder().encode(CodablePrivacy(privacy)) { UserDefaults.standard.set(data, forKey: "privacy") }
         }
+        // The saved Light/Dark choice was only applied when changed, so every launch fell back to System.
+        applyAppearance()
     }
 
     func start() async {
+        // Saving must be live before anything below awaits: an extension or the DoH proxy
+        // that never finishes loading used to leave autosave off for the whole run, so
+        // nothing was written until a clean quit.
+        observeForSave()
         runtime.policy = blocking
         privacy.passkeysAvailable = PasskeyAuthorization.isEntitlementLikelyPresent
         blocking.onRulesChanged = { [weak self] in self?.runtime.reloadRules() }
         // No filter-list download or 130k-rule compile unless built-in blocking is on.
         if privacy.blockContent { await blocking.start() }
         do {
+            dnsProxy.onSystemDNSFallback { [weak self] in
+                CredentialBanner.show(in: self?.frontController?.window, symbol: "exclamationmark.shield",
+                                      text: "This network blocks private DNS, so Vane is using the network's DNS for now.",
+                                      primary: "OK", secondary: "Details", timeout: 15, primaryAction: {},
+                                      secondaryAction: { [weak self] in self?.showDNSFallbackDetails() })
+            }
             try await dnsProxy.start()
             // VANE_NO_PROXY=1: benchmarking only (load times without the DoH proxy).
             if ProcessInfo.processInfo.environment["VANE_NO_PROXY"] != "1" {
@@ -75,20 +96,22 @@ final class AppServices {
         }
         // VANE_NO_BLOCK=1: benchmarking only (load times without content blocking).
         if ProcessInfo.processInfo.environment["VANE_NO_BLOCK"] == "1" { privacy.blockContent = false }
+        privacy.fingerprintExempt = SiteSettingsStore.shared.fingerprintExempt
         runtime.settings = privacy
         runtime.delegate = self
         runtime.extensionHost = extensions
         wireExtensions()
         await extensions.loadInstalled()
         runtime.startHibernation()
-        store.runArchive()
+        PowerMonitor.shared.onChange = { [weak self] save in self?.runtime.onBattery = save }
+        PowerMonitor.shared.start()
+        announceArchived(store.runArchive())
         Task { try? await engine.refreshHistoryCache() }
         // Battery: nothing polls. The session saves a few seconds after it
-        // actually changes; archiving runs every 10 minutes with generous
-        // tolerance so macOS can coalesce the wake-up with other work.
-        observeForSave()
+        // actually changes (observeForSave, at the top); archiving runs every 10 minutes
+        // with generous tolerance so macOS can coalesce the wake-up with other work.
         saveTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.store.runArchive() }
+            MainActor.assumeIsolated { guard let self else { return }; self.announceArchived(self.store.runArchive()) }
         }
         saveTimer?.tolerance = 120
         Task.detached(priority: .background) { [history] in try? await history?.decayInputHistory() }
@@ -321,10 +344,16 @@ extension AppServices: WebTabDelegate {
             }
             if record.activity != tab.activity { record.activity = tab.activity }
         }
-        for c in controllers where c.store.currentSpace.selected == tab.id { c.scheduleRefresh() }
+        // Media reports (seek, rate, position) from a background tab feed the now-playing card too.
+        for c in controllers where c.store.currentSpace.selected == tab.id || tab.mediaState != .none { c.scheduleRefresh() }
+        // Docs, Sheets and Slides share docs.google.com: keep each one's own icon (never from private tabs).
+        if let icon = tab.declaredIcon, let page = tab.url, !isPrivate(tab.id) {
+            Favicons.shared.learn(page: page, icon: icon) { [weak self] in self?.controllers.forEach { $0.scheduleRefresh() } }
+        }
     }
 
     func webTab(_ tab: WebTab, didCommit url: URL, title: String?, typed: Bool) {
+        if BrowserStore.autoGroupEnabled, store.autoGroup(tab.id) { controllers.forEach { $0.scheduleRefresh() } }
         if tab.id == frontController?.store.currentSpace.selected, extensions.storeExtensionID(for: url) != nil, title == nil || !typed {
             offerStoreInstall(for: url)
         }
@@ -437,5 +466,26 @@ struct CodablePrivacy: Codable {
         s.blockContent = blockContent; s.fingerprintProtection = fingerprintProtection
         s.httpsOnly = httpsOnly; s.stripTrackingParameters = stripTrackingParameters
         return s
+    }
+}
+
+extension AppServices {
+    /// Auto-archive used to be silent: a tab could vanish overnight. Say so, with Undo.
+    func announceArchived(_ ids: [TabID]) {
+        guard !ids.isEmpty else { return }
+        let n = ids.count
+        CredentialBanner.show(in: frontController?.window, symbol: "archivebox",
+                              text: n == 1 ? "Archived 1 tab you hadn't used in a while" : "Archived \(n) tabs you hadn't used in a while",
+                              primary: "Undo", secondary: "OK", timeout: 20,
+                              primaryAction: { [weak self] in self?.store.restoreArchived(ids) })
+    }
+}
+
+extension AppServices {
+    func showDNSFallbackDetails() {
+        let alert = NSAlert()
+        alert.messageText = "Private DNS is blocked on this network"
+        alert.informativeText = "School, work and hotel Wi-Fi often block encrypted DNS. Pages load again, but this network can now see which sites you visit. Vane tries private DNS again after you relaunch it or change the resolver in Settings → Privacy."
+        alert.runModal()
     }
 }

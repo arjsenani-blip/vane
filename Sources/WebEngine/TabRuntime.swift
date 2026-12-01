@@ -18,6 +18,11 @@ public final class TabRuntime {
     public private(set) var pressure: MemoryPressure = .normal
     /// Tabs on screen right now; set by window controllers.
     public var foreground: Set<TabID> = []
+    /// On battery or in Low Power Mode: hibernation uses `HibernationPolicy.onBattery()`.
+    /// Unplugging runs a pass straight away instead of waiting for the next tick.
+    public var onBattery = false {
+        didSet { if onBattery && !oldValue && timer != nil { Task { await runHibernation() } } }
+    }
     public weak var delegate: WebTabDelegate?
     /// Profiles whose data must never touch disk (private windows).
     public var ephemeralProfiles: Set<UUID> = []
@@ -141,7 +146,9 @@ public final class TabRuntime {
         for t in tabs.values where t.isAwake { await t.refreshMediaState() }
         for (id, t) in tabs { store.update(id) { $0.activity = t.activity } }
         let records = tabs.keys.compactMap { store.tabs[$0] }.filter { !$0.isSleeping }
-        let victims = hibernation.tabsToSleep(records, foreground: foreground, pressure: pressure, now: now)
+        let policy = onBattery ? hibernation.onBattery() : hibernation
+        let grouped = Set(store.spaces.flatMap { $0.folders.flatMap(\.tabs) })
+        let victims = policy.tabsToSleep(records, foreground: foreground, grouped: grouped, pressure: pressure, now: now)
         for id in victims { await sleep(id) }
     }
 }

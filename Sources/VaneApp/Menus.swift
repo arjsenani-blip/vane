@@ -30,6 +30,9 @@ enum Menus {
             item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift], target: nil),
             item("Reopen Closed Tab", #selector(AppDelegate.reopenClosedTab), "t", [.command, .shift], target: target),
             .separator(),
+            item("Export as PDF…", #selector(AppDelegate.exportPDF), "", target: target),
+            item("Print…", #selector(AppDelegate.printPage), "p", target: target),
+            .separator(),
             item("Import from Arc, Chrome or Safari…", #selector(AppDelegate.importBrowserData), "", target: target),
             item("Import Passwords…", #selector(AppDelegate.importPasswords), "", target: target),
             item("Export Passwords…", #selector(AppDelegate.exportPasswords), "", target: target),
@@ -104,6 +107,7 @@ enum Menus {
         main.addItem(submenu("Spaces", [
             item("New Space", #selector(AppDelegate.newSpace), "n", [.command, .option], target: target),
             item("New Folder", #selector(AppDelegate.newFolder), "n", [.command, .option, .shift], target: target),
+            item("Group Tabs by Category", #selector(AppDelegate.groupTabsBySite), "", target: target),
             item("Next Space", #selector(AppDelegate.nextSpace), "]", [.command, .option], target: target),
             item("Previous Space", #selector(AppDelegate.previousSpace), "[", [.command, .option], target: target),
         ]))

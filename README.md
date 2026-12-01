@@ -57,7 +57,7 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 | Autofill banner (fill / save / update) | ✅ | Live login form: detected, submitted, offered to save in < 1 ms |
 | Passkeys from iCloud Keychain | ⏳ Needs Apple's entitlement; until then sites are told passkeys are unavailable and fall back to passwords | See below |
 | DNS-over-HTTPS (Quad9 by default; Cloudflare, Mullvad) | ✅ | Connection reports show `dnsProtocol=https`; pages load through the proxy |
-| Import from Arc (spaces, favorites, pinned), Chromium browsers, Safari | ✅ Tested on sample files | Arc isn't installed here, so it hasn't been tried on real Arc data |
+| Import everything from Arc: spaces with themes, emoji and nested folders, Today tabs, history, passwords, cookies, Web Store extensions; bookmarks from Chromium browsers and Safari | ✅ Tested on sample files | Arc isn't installed here, so it hasn't been tried on real Arc data. Split views come in as plain tabs; archived tabs and easels are skipped |
 | Chrome Web Store extensions ("Add to Vane" on store pages, ⌘K → Add Extension) | ✅ MV3 via WebKit | uBlock Origin Lite installed from the store, loaded with no errors, popup works; Dark Reader loads; Bitwarden's background script fails |
 
 ## Apple Passwords: what's possible

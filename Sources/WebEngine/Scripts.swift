@@ -26,10 +26,14 @@ public enum Worlds {
 /// Fingerprinting defenses. These must run in the page world to take effect,
 /// so they are detectable; noise is tiny and stable per site and session.
 enum Farbling {
-    static func source(seed: UInt32) -> String {
-        """
+    static func source(seed: UInt32, exempt: Set<String> = []) -> String {
+        let exemptJSON = String(data: (try? JSONEncoder().encode(exempt.sorted())) ?? Data(), encoding: .utf8) ?? "[]"
+        return """
         (() => {
           'use strict';
+          // Sites the user switched protection off for (matched on the top page's host).
+          const topHost = (location.ancestorOrigins && location.ancestorOrigins.length) ? new URL(location.ancestorOrigins[location.ancestorOrigins.length - 1]).hostname : location.hostname;
+          if (\(exemptJSON).some(h => topHost === h || topHost.endsWith('.' + h))) return;
           const seed = \(seed) ^ [...location.hostname.split('.').slice(-2).join('.')].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
           let s = seed >>> 0;
           const rand = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
@@ -50,10 +54,22 @@ enum Farbling {
             const n = Math.max(1, Math.floor(data.length / 4 / 2000));
             for (let i = 0; i < n; i++) { const p = Math.floor(rand() * (data.length / 4)) * 4; data[p] ^= 1; }
           };
+          // Fingerprint tests read small canvases (about 300x150). Bigger reads are
+          // video frames, photos and drawings: leave them exact and cheap, so calls,
+          // background blur and exports aren't touched.
+          const small = (w, h) => w * h > 0 && w * h <= 512 * 512;
+          const ctxs = new WeakMap();
+          const origGetContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, ...a) {
+            const ctx = origGetContext.call(this, type, ...a);
+            if (ctx && !ctxs.has(this)) ctxs.set(this, type);
+            return ctx;
+          };
           const noisyCopy = (canvas) => {
             const w = canvas.width, h = canvas.height;
-            if (w * h === 0 || w * h > 4096 * 4096) return null;
-            const ctx = canvas.getContext('2d');
+            // Never create a 2D context on a canvas that has none (or a WebGL one): it would break the page's own setup.
+            if (!small(w, h) || ctxs.get(canvas) !== '2d') return null;
+            const ctx = origGetContext.call(canvas, '2d');
             if (!ctx) return null;
             const img = origGetImageData.call(ctx, 0, 0, w, h);
             farble(img.data);
@@ -64,7 +80,7 @@ enum Farbling {
           };
           CanvasRenderingContext2D.prototype.getImageData = function (x, y, w, h) {
             const img = origGetImageData.call(this, x, y, w, h);
-            farble(img.data);
+            if (small(img.width, img.height)) farble(img.data);
             return img;
           };
           HTMLCanvasElement.prototype.toDataURL = function (...a) {
@@ -92,8 +108,14 @@ enum Farbling {
           // Audio: tiny seeded offset on analysis read-outs.
           if (self.AudioBuffer) {
             const orig = AudioBuffer.prototype.getChannelData;
+            // getChannelData returns the live buffer: noise each channel once, or it piles up on every read.
+            const done = new WeakMap();
             AudioBuffer.prototype.getChannelData = function (c) {
               const data = orig.call(this, c);
+              let set = done.get(this);
+              if (!set) { set = new Set(); done.set(this, set); }
+              if (set.has(c)) return data;
+              set.add(c);
               s = seed >>> 0;
               for (let i = 0; i < data.length; i += 997) data[i] += (rand() - 0.5) * 1e-7;
               return data;
@@ -118,7 +140,8 @@ enum ReaderScript {
     """
 
     static let probe = """
-    (() => typeof isProbablyReaderable === 'function' && isProbablyReaderable(document))();
+    (() => [typeof isProbablyReaderable === 'function' && isProbablyReaderable(document),
+            (document.querySelector('link[rel~="icon"]') || {}).href || null])();
     """
 }
 
@@ -143,14 +166,26 @@ enum MediaScript {
           const art = (md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '') || (og ? og.content : '');
           const title = (md && md.title) || '';
           const artist = (md && (md.artist || md.album)) || '';
-          const key = state + kind + title + art;
+          const m = playing || els.find(m => !m.ended && m.currentTime > 0 && !m.muted && m.volume > 0);
+          const ct = m ? m.currentTime : 0, dur = m && isFinite(m.duration) ? m.duration : 0, rate = m ? m.playbackRate : 1;
+          const key = state + kind + title + art + Math.round(ct) + Math.round(dur) + rate;
           if (key === last) return;
           last = key;
-          try { h.postMessage({ type: 'media', state, kind, title, artist, art, top: window === window.top }); } catch (_) {}
+          try { h.postMessage({ type: 'media', state, kind, title, artist, art, ct, dur, rate, top: window === window.top }); } catch (_) {}
         }, 150);
       };
-      for (const e of ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange'])
+      for (const e of ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange', 'seeked', 'ratechange', 'durationchange'])
         document.addEventListener(e, report, true);
+
+      // Typing in a form or editor marks the tab so it isn't put to sleep (and the typing lost).
+      let dirty = false;
+      const mark = (d) => { if (d === dirty) return; dirty = d; try { h.postMessage({ type: 'formDirty', dirty: d }); } catch (_) {} };
+      document.addEventListener('input', (e) => {
+        const t = e.target;
+        if (!e.isTrusted || !t) return;
+        if (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(checkbox|radio|range|color|file|submit|button|search|password)$/i.test(t.type || ''))) mark(true);
+      }, true);
+      document.addEventListener('submit', () => mark(false), true);
     })();
     """
 
@@ -162,6 +197,28 @@ enum MediaScript {
       const last = els.find(m => m.currentTime > 0 && !m.ended) || els[0];
       if (last) { last.play(); return 'playing'; }
       return 'none';
+    })();
+    """
+
+    /// Skips the playing (or last paused) media by `seconds`; 'seeked' then reports the new position.
+    static func seek(by seconds: Double) -> String {
+        """
+        (() => {
+          const els = [...document.querySelectorAll('video, audio')];
+          const m = els.find(m => !m.paused && !m.ended) || els.find(m => m.currentTime > 0 && !m.ended);
+          if (m) m.currentTime = Math.max(0, Math.min(isFinite(m.duration) ? m.duration : Infinity, m.currentTime + \(seconds)));
+        })();
+        """
+    }
+
+    /// Leaving a tab: float a playing, audible video. Skips calls (camera streams),
+    /// muted background loops, and videos already floating.
+    static let autoPictureInPicture = """
+    (() => {
+      const v = [...document.querySelectorAll('video')].find(v => !v.paused && !v.muted && !v.srcObject && v.videoWidth > 0 && v.readyState > 2);
+      if (!v || v.webkitPresentationMode !== 'inline' || !v.webkitSupportsPresentationMode?.('picture-in-picture')) return false;
+      v.webkitSetPresentationMode('picture-in-picture');
+      return true;
     })();
     """
 

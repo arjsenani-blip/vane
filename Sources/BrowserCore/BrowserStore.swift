@@ -166,6 +166,24 @@ public final class BrowserStore {
         return space
     }
 
+    /// Adds a browsing identity (its own cookies and storage) without a space.
+    @discardableResult
+    public func addProfile(name: String) -> UUID {
+        let profile = Profile(name: name)
+        profiles.append(profile)
+        return profile.id
+    }
+
+    /// Adds a space on an existing profile (e.g. several imported spaces that
+    /// shared one Arc profile).
+    @discardableResult
+    public func addSpace(name: String, accentHue: Double, profileID: UUID) -> Space {
+        var space = Space(name: name, accentHue: accentHue, profileID: profiles.contains { $0.id == profileID } ? profileID : currentSpace.profileID)
+        if let interval = spaces.first?.archiveAfter { space.archiveAfter = interval }
+        spaces.append(space)
+        return space
+    }
+
     public func renameSpace(_ id: UUID, name: String, accentHue: Double? = nil) {
         mutateSpace(id) { space in
             space.name = name
@@ -395,6 +413,112 @@ public final class BrowserStore {
         mutateSpace(id) { $0.icon = icon }
     }
 
+    // MARK: Auto-grouping
+
+    public static let autoGroupKey = "autoGroupTabs"
+    /// Whether a category's third Today tab gathers them into a folder (on unless turned off in Settings).
+    public static var autoGroupEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: autoGroupKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: autoGroupKey) }
+    }
+
+    /// Tab groups by kind of site, not by host: name, emoji, and the domains that belong.
+    /// shortcut: a fixed list of well-known domains; other sites stay ungrouped. Extend the list as needed.
+    public static let categories: [(name: String, icon: String, domains: [String])] = [
+        ("Social", "👥", ["twitter.com", "x.com", "facebook.com", "instagram.com", "threads.net", "reddit.com", "linkedin.com",
+                         "tiktok.com", "bsky.app", "mastodon.social", "pinterest.com", "tumblr.com", "snapchat.com"]),
+        ("Messages", "💬", ["mail.google.com", "outlook.live.com", "outlook.office.com", "mail.yahoo.com", "proton.me", "icloud.com",
+                           "slack.com", "discord.com", "web.whatsapp.com", "messenger.com", "teams.microsoft.com", "web.telegram.org"]),
+        ("Video", "🎬", ["youtube.com", "youtu.be", "netflix.com", "twitch.tv", "vimeo.com", "hulu.com", "disneyplus.com",
+                        "primevideo.com", "max.com", "tv.apple.com", "crunchyroll.com", "dailymotion.com"]),
+        ("Music", "🎵", ["spotify.com", "music.apple.com", "soundcloud.com", "music.youtube.com", "bandcamp.com", "tidal.com", "deezer.com"]),
+        ("Shopping", "🛒", ["amazon.com", "ebay.com", "etsy.com", "walmart.com", "target.com", "bestbuy.com", "aliexpress.com",
+                           "temu.com", "shein.com", "costco.com", "ikea.com", "apple.com/shop"]),
+        ("Code", "💻", ["github.com", "gitlab.com", "bitbucket.org", "stackoverflow.com", "stackexchange.com", "developer.apple.com",
+                       "developer.mozilla.org", "npmjs.com", "pypi.org", "vercel.com", "netlify.com", "docs.rs", "crates.io",
+                       "swift.org", "hub.docker.com", "codepen.io", "replit.com"]),
+        ("Docs & Work", "📝", ["docs.google.com", "drive.google.com", "sheets.google.com", "notion.so", "notion.site", "figma.com",
+                              "linear.app", "atlassian.net", "trello.com", "asana.com", "airtable.com", "miro.com", "dropbox.com",
+                              "office.com", "onedrive.live.com", "calendar.google.com", "canva.com", "coda.io"]),
+        ("AI", "✨", ["claude.ai", "chatgpt.com", "chat.openai.com", "gemini.google.com", "perplexity.ai", "copilot.microsoft.com",
+                     "poe.com", "huggingface.co"]),
+        ("News", "📰", ["nytimes.com", "theguardian.com", "bbc.com", "bbc.co.uk", "cnn.com", "washingtonpost.com", "reuters.com",
+                       "apnews.com", "bloomberg.com", "wsj.com", "theverge.com", "techcrunch.com", "arstechnica.com", "npr.org",
+                       "news.ycombinator.com", "news.google.com", "axios.com", "wired.com", "economist.com", "ft.com"]),
+        ("Reference", "📚", ["wikipedia.org", "wikimedia.org", "wiktionary.org", "britannica.com", "medium.com", "substack.com",
+                            "arxiv.org", "scholar.google.com", "khanacademy.org", "coursera.org", "duolingo.com", "dictionary.com"]),
+        ("Maps & Travel", "✈️", ["maps.google.com", "maps.apple.com", "google.com/maps", "airbnb.com", "booking.com", "expedia.com",
+                                "tripadvisor.com", "kayak.com", "uber.com"]),
+        ("Money", "💰", ["paypal.com", "venmo.com", "chase.com", "bankofamerica.com", "wellsfargo.com", "robinhood.com",
+                        "coinbase.com", "fidelity.com", "schwab.com", "mint.intuit.com", "stripe.com"]),
+    ]
+
+    /// The group a page belongs to, or nil for sites not in `categories`.
+    public static func category(for url: URL?) -> (name: String, icon: String)? {
+        guard let url, url.scheme == "http" || url.scheme == "https", var host = url.host()?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        let path = url.path().lowercased()
+        // Most specific domain wins: music.youtube.com is Music, youtube.com is Video.
+        var best: (name: String, icon: String, length: Int)?
+        for c in categories {
+            for d in c.domains {
+                let parts = d.split(separator: "/", maxSplits: 1)
+                let domain = String(parts[0])
+                guard host == domain || host.hasSuffix("." + domain) else { continue }
+                if parts.count > 1, !path.hasPrefix("/" + parts[1]) { continue }
+                if d.count > (best?.length ?? 0) { best = (c.name, c.icon, d.count) }
+            }
+        }
+        return best.map { ($0.name, $0.icon) }
+    }
+
+    private func categoryFolder(in space: Space, named name: String) -> UUID? {
+        space.folders.first { $0.parentID == nil && $0.name == name }?.id
+    }
+
+    private func newCategoryFolder(in spaceID: UUID, _ c: (name: String, icon: String)) -> UUID {
+        let id = newFolder(in: spaceID, name: c.name)
+        updateFolder(id) { $0.icon = c.icon }
+        return id
+    }
+
+    /// Gathers Today tabs from every category with at least `minimum` of them into a
+    /// folder named for it, reusing one already there. Returns how many moved.
+    @discardableResult
+    public func groupTodayByCategory(in spaceID: UUID, minimum: Int = 2) -> Int {
+        guard let space = spaces.first(where: { $0.id == spaceID }) else { return 0 }
+        var byCat: [String: [TabID]] = [:], order: [(name: String, icon: String)] = []
+        for id in space.today {
+            guard let c = Self.category(for: tabs[id]?.url) else { continue }
+            if byCat[c.name] == nil { order.append(c) }
+            byCat[c.name, default: []].append(id)
+        }
+        var moved = 0
+        for c in order.reversed() {   // newFolder lands on top, so the busiest-recent category ends up first
+            guard let ids = byCat[c.name] else { continue }
+            let existing = spaces.first { $0.id == spaceID }.flatMap { categoryFolder(in: $0, named: c.name) }
+            guard existing != nil || ids.count >= minimum else { continue }
+            let folder = existing ?? newCategoryFolder(in: spaceID, c)
+            for id in ids { moveTab(id, toFolder: folder) }
+            moved += ids.count
+        }
+        return moved
+    }
+
+    /// Auto mode, run when a Today tab lands on a page: it joins its category's folder if
+    /// one exists, or starts one once `minimum` Today tabs share the category. Returns true if it moved.
+    @discardableResult
+    public func autoGroup(_ id: TabID, minimum: Int = 3) -> Bool {
+        guard tabs[id]?.tier == .today, let space = space(containing: id),
+              let c = Self.category(for: tabs[id]?.url) else { return false }
+        if let folder = categoryFolder(in: space, named: c.name) { moveTab(id, toFolder: folder); return true }
+        let same = space.today.filter { Self.category(for: tabs[$0]?.url)?.name == c.name }
+        guard same.count >= minimum else { return false }
+        let folder = newCategoryFolder(in: space.id, c)
+        for t in same { moveTab(t, toFolder: folder) }
+        return true
+    }
+
     /// Archives every today tab in a space (the sidebar's "Clear"), keeping the selected one.
     @discardableResult
     public func clearToday(in spaceID: UUID, keepSelected: Bool = true) -> [TabID] {
@@ -454,6 +578,19 @@ public final class BrowserStore {
         return archivedIDs
     }
 
+    /// Undo for an archive sweep: reopens those tabs (asleep) in the spaces they came from.
+    public func restoreArchived(_ ids: [TabID]) {
+        let wanted = Set(ids)
+        let items = archive.filter { wanted.contains($0.id) }
+        archive.removeAll { wanted.contains($0.id) }
+        for item in items {
+            let space = spaces.contains { $0.id == item.spaceID } ? item.spaceID : currentSpaceID
+            let id = openTab(item.url, select: false, in: space)
+            tabs[id]?.title = item.title
+            tabs[id]?.isSleeping = true
+        }
+    }
+
     public func snapshot() -> SessionSnapshot {
         let keptSpaces = spaces.filter { !ephemeralSpaces.contains($0.id) }
         let keptTabIDs = Set(keptSpaces.flatMap(\.allTabs))
@@ -465,7 +602,7 @@ public final class BrowserStore {
                                archive: archive.filter { !ephemeralSpaces.contains($0.spaceID) }, currentSpaceID: current)
     }
 
-    private func mutateSpace(_ id: UUID, _ change: (inout Space) -> Void) {
+    func mutateSpace(_ id: UUID, _ change: (inout Space) -> Void) {
         guard let i = spaces.firstIndex(where: { $0.id == id }) else { return }
         change(&spaces[i])
     }

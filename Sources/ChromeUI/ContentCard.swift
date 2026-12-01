@@ -25,10 +25,8 @@ public final class ContentCard: NSView {
         wantsLayer = true
         layer?.cornerRadius = Tokens.Radius.contentCard
         layer?.cornerCurve = .continuous
-        // Lifted off the coloured frame: a soft ambient shadow plus a tight contact one.
-        layer?.shadowOpacity = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0 : 0.22
-        layer?.shadowRadius = 14
-        layer?.shadowOffset = CGSize(width: 0, height: -6)
+        // Sits flat on the frame: a hairline and the faintest lift.
+        Tokens.Elevation.apply(Tokens.Elevation.card, to: layer)
         clip.wantsLayer = true
         clip.layer?.cornerRadius = Tokens.Radius.contentCard
         clip.layer?.cornerCurve = .continuous
@@ -212,14 +210,14 @@ public final class ContentCard: NSView {
         clip.layer?.cornerRadius = r
     }
 
-    private var lastProgress: (Double, Bool, ThemeColor)?
+    private var lastProgress: (Double, Bool, NSColor)?
 
     /// `glow` is the space gradient's bottom stop; the bar shows its neon version.
-    public func setProgress(_ value: Double, loading: Bool, glow: ThemeColor) {
+    public func setProgress(_ value: Double, loading: Bool, color: NSColor) {
         // Redraws are frequent; only animate when the bar actually changes.
-        if let last = lastProgress, last.0 == value, last.1 == loading, last.2 == glow { return }
-        lastProgress = (value, loading, glow)
-        progress.color = Tokens.neon(from: glow)
+        if let last = lastProgress, last.0 == value, last.1 == loading, last.2 == color { return }
+        lastProgress = (value, loading, color)
+        progress.color = color
         progress.set(value: loading ? value : 1, visible: loading)
     }
 
@@ -361,7 +359,7 @@ final class ProgressLine: NSView {
 
     private func updateShimmer(_ on: Bool) {
         let running = shimmer.animation(forKey: "sweep") != nil
-        if on && !running && !Tokens.Motion.reduceMotion {
+        if on && !running && !Tokens.Motion.reduceMotion && !Tokens.Motion.saveEnergy {
             let a = CABasicAnimation(keyPath: "transform.translation.x")
             a.fromValue = -160
             a.toValue = 2000

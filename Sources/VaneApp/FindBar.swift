@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import ChromeUI
 
 /// In-page find: a small glass HUD over the page card's top-right corner.
 @MainActor
@@ -16,8 +17,12 @@ final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
         blendingMode = .withinWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 12
         layer?.cornerCurve = .continuous
+        // The HUD capsule is the field: a second bezel inside it read as a box in a box.
+        field.isBezeled = false
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
         field.placeholderString = "Find on page"
         field.delegate = self
         field.sendsSearchStringImmediately = true
@@ -43,6 +48,21 @@ final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+        // On a dark page the HUD dissolved into the card; a hairline keeps its edge.
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let hc = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        layer?.borderWidth = hc ? 1 : 0.5
+        layer?.borderColor = (hc ? NSColor.separatorColor : Tokens.Surface.hairline(onDark: dark)).cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsLayout = true
+    }
 
     func focus() { window?.makeFirstResponder(field) }
 
@@ -98,6 +118,8 @@ enum Toast {
         pill.state = .active
         pill.wantsLayer = true
         pill.layer?.cornerRadius = 14
+        pill.layer?.borderWidth = 0.5
+        pill.layer?.borderColor = NSColor.separatorColor.cgColor
         label.translatesAutoresizingMaskIntoConstraints = false
         pill.addSubview(label)
         pill.translatesAutoresizingMaskIntoConstraints = false

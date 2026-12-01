@@ -90,7 +90,7 @@ extension AppServices {
                 }
                 let manifest = try? ExtensionManifest.read(from: extensions.installer.directory(for: ext.id))
                 let warnings = (manifest.map { ExtensionCompatibility.unsupported(in: $0) } ?? []).map { "\($0.permission): \($0.note)" }
-                if CommandLine.arguments.contains("--auto-consent") || consent(name: ext.name, request: request, warnings: warnings) {
+                if CommandLine.arguments.contains("--auto-consent") || consentToExtension(name: ext.name, request: request, warnings: warnings) {
                     try extensions.grant(ExtensionPermissionGrant(request))
                     Toast.show("Added \(ext.name)", in: frontController?.window)
                 } else {
@@ -105,7 +105,7 @@ extension AppServices {
         }
     }
 
-    private func consent(name: String, request: ExtensionPermissionRequest, warnings: [String]) -> Bool {
+    func consentToExtension(name: String, request: ExtensionPermissionRequest, warnings: [String]) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Add “\(name)”?"
         var text = request.summary.isEmpty ? "It asks for no special access." : "It will be able to:\n• " + request.summary.joined(separator: "\n• ")
@@ -144,8 +144,10 @@ enum ExtensionOptionsWindow {
 @MainActor
 enum ExtensionPopup {
     private static var current: NSPopover?
+    private static var currentAction: WKWebExtension.Action?
+
     static func show(action: WKWebExtension.Action, from button: NSView) {
-        current?.close()
+        dismissCurrent()
         guard let web = action.popupWebView else { action.popupPopover?.show(relativeTo: button.bounds, of: button, preferredEdge: .maxX); return }
         let vc = NSViewController()
         let size = web.frame.size.width > 40 ? web.frame.size : NSSize(width: 360, height: 480)
@@ -160,13 +162,41 @@ enum ExtensionPopup {
         popover.behavior = .semitransient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.delegate = PopupLogger.shared
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxX)
         current = popover
+        currentAction = action
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxX)
+    }
+
+    /// Our popover hosts the action's web view by hand, so WebKit never sees it close:
+    /// it must be told, or it keeps thinking the popup is open and ignores the next
+    /// toolbar click (the popup never reappears until relaunch).
+    static func didClose(_ popover: NSPopover) {
+        guard popover === current else { return }
+        let action = currentAction
+        current = nil
+        currentAction = nil
+        action?.closePopup()
+    }
+
+    /// Debug harness: close the popover the way a click elsewhere does (delegate path only).
+    static func debugCloseLikeClickAway() { current?.performClose(nil) }
+
+    private static func dismissCurrent() {
+        guard let popover = current else { return }
+        let action = currentAction
+        current = nil
+        currentAction = nil
+        popover.close()
+        action?.closePopup()
     }
 }
 
 final class PopupLogger: NSObject, NSPopoverDelegate {
     @MainActor static let shared = PopupLogger()
+    func popoverDidClose(_ notification: Notification) {
+        guard let popover = notification.object as? NSPopover else { return }
+        MainActor.assumeIsolated { ExtensionPopup.didClose(popover) }
+    }
     func popoverWillClose(_ notification: Notification) {
         guard CommandLine.arguments.contains("--snapshot") else { return }
         print("POPOVER CLOSING\n" + Thread.callStackSymbols.prefix(14).joined(separator: "\n")); fflush(stdout)

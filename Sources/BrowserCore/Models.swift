@@ -126,8 +126,11 @@ public struct Space: Codable, Sendable, Identifiable, Equatable {
             return g.tabs.count >= 2 ? g : nil
         }
     }
-    public static let icons = ["house", "briefcase", "flask", "book.closed", "paintpalette", "gamecontroller",
-                               "music.note", "airplane", "leaf", "graduationcap", "cart", "heart"]
+    /// Notion-style page icons offered beside the symbols for spaces and folders.
+    public static let emoji = ["📁", "⭐️", "📌", "📚", "💼", "🧪", "🎨", "💡", "📅", "🎵", "✈️", "🏠", "📝", "🛒", "🎮", "🌱"]
+    /// Default space icons, handed out by position. Older spaces may still hold SF Symbol names;
+    /// `NSImage.spaceIcon` draws those as the matching emoji.
+    public static let icons = ["🏠", "🔥", "✏️", "💬", "🏝️", "💼", "🧪", "📚", "🎨", "🎮", "🎵", "🌱"]
 
     public init(
         id: UUID = UUID(),
@@ -304,7 +307,7 @@ public extension Space {
     }
 
     /// Every tab in a folder and all of its subfolders.
-    func allTabs(inFolder folderID: UUID) -> [TabID] {
+    public func allTabs(inFolder folderID: UUID) -> [TabID] {
         ([folderID] + descendants(of: folderID)).flatMap { id in folders.first { $0.id == id }?.tabs ?? [] }
     }
 

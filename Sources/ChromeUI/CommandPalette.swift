@@ -422,6 +422,8 @@ public final class PaletteController {
     public func dismiss() {
         guard let host else { return }
         self.host = nil
+        // Release focus first so onClose can hand it back to the page.
+        window?.makeFirstResponder(window?.contentView)
         onClose?()
         let palette = paletteView
         paletteView = nil
@@ -443,7 +445,6 @@ public final class PaletteController {
                 host.removeFromSuperview(); palette?.removeFromSuperview()
             }
         })
-        window?.makeFirstResponder(window?.contentView)
     }
 }
 

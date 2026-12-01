@@ -7,6 +7,8 @@ VANE_RELEASE=1 scripts/bundle.sh release
 ditto build/Vane.app /Applications/Vane.app
 # Pre-rename builds had the executable named Aegis; drop the leftover.
 rm -f /Applications/Vane.app/Contents/MacOS/Aegis
+# ditto merges, so pre-rename resource bundles linger and break the code signature.
+rm -rf /Applications/Vane.app/Contents/Resources/Aegis_*.bundle(N)
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Vane.app
 if pgrep -f "/Applications/Vane.app/Contents/MacOS/Vane" >/dev/null; then
   echo "Installed /Applications/Vane.app — quit and reopen Vane to use the new version"
