@@ -50,10 +50,16 @@
   .speed { background: radial-gradient(120% 90% at 0% 100%, rgba(59,130,246,.35), transparent 60%), #161617; }
   .tick { display: flex; flex-direction: column; gap: 14px; margin-top: 26px; font-size: 24px; font-weight: 600; }
   .tick div::before { content: "✓"; color: #34d399; margin-right: 14px; }
+  /* new in 1.1 */
+  #new { padding: 100px 60px 60px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 24px; }
+  #new h2 { grid-column: span 6; font-size: 72px; font-weight: 700; letter-spacing: -.04em; margin: 0 0 20px 12px; }
+  .pk { background: radial-gradient(120% 90% at 100% 0%, rgba(167,139,250,.38), transparent 60%), #161617; }
+  .calc { background: radial-gradient(120% 90% at 100% 100%, rgba(52,211,153,.30), transparent 60%), #161617; }
+  .upd { background: radial-gradient(120% 90% at 0% 100%, rgba(251,146,60,.30), transparent 60%), #161617; }
 </style></head>
 <body>
 <section id="hero">
-  <div class="eyebrow">Vane 1.0 · for macOS</div>
+  <div class="eyebrow">Vane 1.1 · for macOS</div>
   <h1>Browse <span class="grad">lighter.</span></h1>
   <div class="sub">Vertical tabs, spaces and a command palette. <span>Native, private, 40&nbsp;MB idle.</span></div>
   <div class="stage">
@@ -80,5 +86,13 @@
   <div class="tile w2 small privacy"><h3>Private by default.</h3><div class="tick"><div>119,970 blocking rules</div><div>Fingerprint noise</div><div>Tracking params stripped</div><div>Encrypted DNS</div></div></div>
   <div class="tile w2 small speed"><h3>Sleeping tabs.</h3><p>Idle tabs hibernate on their own.</p><div class="big">751 → 300 MB</div><p>WebKit memory with 4 of 5 tabs asleep.</p></div>
   <div class="tile w2 small"><h3>Swipe between spaces.</h3><p>Two fingers on the trackpad. Each space keeps its own cookies and logins.</p><div class="big">120 Hz</div><p>0 dropped frames, live pages.</p></div>
+</section>
+<section id="new">
+  <h2>New in <span class="grad">1.1.</span></h2>
+  <div class="tile w2 small pk"><h3>Passkeys, built in.</h3><p>Create a passkey and sign in with Touch ID. Vane's own authenticator keeps it on your Mac.</p><div class="big">Touch ID</div></div>
+  <div class="tile w2 small privacy"><h3>Strong passwords.</h3><p>Sign-up forms get a generated password in one click.</p><div class="tick"><div>Strong password suggestions</div><div>Apple Passwords import</div><div>Smarter fill and save</div></div></div>
+  <div class="tile w2 small upd"><h3>Updates itself.</h3><p>Vane checks for a new release once a day and installs it in place.</p><div class="big">Always current</div></div>
+  <div class="tile w4 small calc"><h3>A graphing calculator, beside your page.</h3><p>Press ⌘K, type desmos, and the Desmos graphing calculator opens in a split next to what you're reading.</p><div class="keys"><div class="key">⌘</div><div class="key">K</div><div class="key">desmos</div></div></div>
+  <div class="tile w2 small"><h3>Folders, your way.</h3><p>Rename any folder and give it an emoji.</p><div class="big">📚 🎬 💼</div></div>
 </section>
 <script>const q=location.hash.slice(1);if(q)document.querySelectorAll("section").forEach(e=>{if(e.id!==q)e.remove()});</script></body></html>

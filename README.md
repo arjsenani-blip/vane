@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="Vane 1.0 for macOS. Browse lighter. Vertical tabs, spaces and a command palette. Native, private, 40 MB idle." src="docs/marketing/hero.png">
+  <img alt="Vane 1.1 for macOS. Browse lighter. Vertical tabs, spaces and a command palette. Native, private, 40 MB idle." src="docs/marketing/hero.png">
 </p>
 
 <h1 align="center">Vane</h1>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/arjsenani-blip/vane/releases/latest"><img alt="Download Vane 1.0" src="https://img.shields.io/github/v/release/arjsenani-blip/vane?label=Download&style=for-the-badge&color=8b5cf6"></a>
+  <a href="https://github.com/arjsenani-blip/vane/releases/latest"><img alt="Download Vane" src="https://img.shields.io/github/v/release/arjsenani-blip/vane?label=Download&style=for-the-badge&color=8b5cf6"></a>
   <img alt="macOS 15.4+" src="https://img.shields.io/badge/macOS-15.4%2B-111?style=for-the-badge&logo=apple">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?style=for-the-badge&logo=swift&logoColor=white">
   <img alt="Zero telemetry" src="https://img.shields.io/badge/telemetry-zero-10b981?style=for-the-badge">
@@ -18,6 +18,10 @@
 
 <p align="center">
   <img alt="0.6 s launch to first window. 40 MB app process at idle. Half the total memory of Edge with the same five sites. Zero telemetry." src="docs/marketing/stats.png">
+</p>
+
+<p align="center">
+  <img alt="New in 1.1: passkeys with Touch ID, strong password suggestions and Apple Passwords import, automatic updates, a Desmos graphing calculator in a split, and folder emoji" src="docs/marketing/new.png">
 </p>
 
 <p align="center">
@@ -64,7 +68,8 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 | Spaces with separate cookies and logins | ✅ | httpbin: a cookie set in one space is absent in another |
 | Two-finger swipe between spaces: live pages, velocity-matched spring, gradient cross-fade | ✅ | 0 dropped frames at 120 Hz; <0.5 ms main-thread per frame (`--swipe-benchmark`) |
 | Per-space gradient themes with grain, 10 presets, automatic light/dark text | ✅ | Light and dark screenshots |
-| Arc-style folders in Pinned (inline rename, collapse, drag in, context menu) | ✅ | Tests + screenshot |
+| Arc-style folders in Pinned (inline rename, emoji, collapse, drag in, context menu) | ✅ | Tests + screenshot |
+| Graphing calculator: ⌘K → "desmos" opens Desmos in a split beside the page | ✅ | Plotted y=x² in a split next to Hacker News |
 | Settings dashboard (Appearance live preview, Spaces gradient editor, Privacy, Tabs, Passwords, Extensions, Downloads) | ✅ | All panes rendered in light and dark |
 | Vertical sidebar or Tabs on Top (View menu, ⌘K, or Settings) | ✅ | Screenshot |
 | Rename / theme / icon / delete spaces (right-click a space chip, Settings, or ⌘K) | ✅ | |
@@ -75,14 +80,17 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 | Find on page, downloads, session restore, archive of stale tabs | ✅ | |
 | Password manager (Keychain), CSV import/export from Passwords, Safari, Chrome | ✅ | Real-Keychain round trip |
 | Autofill banner (fill / save / update) | ✅ | Live login form: detected, submitted, offered to save in < 1 ms |
-| Passkeys from iCloud Keychain | ⏳ Needs Apple's entitlement; until then sites are told passkeys are unavailable and fall back to passwords | See below |
+| Strong password suggestions on sign-up forms; guided import from Apple Passwords | ✅ | Banner offered and filled password + confirm |
+| Passkeys with Touch ID (Vane's own authenticator, ES256) | ✅ | webauthn.io: created a passkey after Touch ID |
+| Automatic updates (daily check of GitHub releases, installs in place) | ✅ | Updater accepted a CI-built DMG |
+| Passkeys from iCloud Keychain or your phone | ⏳ Needs Apple's entitlement; Vane's own passkeys work meanwhile | See below |
 | DNS-over-HTTPS (Quad9 by default; Cloudflare, Mullvad) | ✅ | Connection reports show `dnsProtocol=https`; pages load through the proxy |
 | Import everything from Arc: spaces with themes, emoji and nested folders, Today tabs, history, passwords, cookies, Web Store extensions; bookmarks from Chromium browsers and Safari | ✅ Tested on sample files | Arc isn't installed here, so it hasn't been tried on real Arc data. Split views come in as plain tabs; archived tabs and easels are skipped |
 | Chrome Web Store extensions ("Add to Vane" on store pages, ⌘K → Add Extension) | ✅ MV3 via WebKit | uBlock Origin Lite installed from the store, loaded with no errors, popup works; Dark Reader loads; Bitwarden's background script fails |
 
 ## Apple Passwords: what's possible
 
-- **Passkeys (iCloud Keychain):** these work once Apple grants the `com.apple.developer.web-browser.public-key-credential` entitlement. Only the Account Holder of a paid Apple Developer organization can request it, at https://developer.apple.com/contact/request/macos-browsers-passkeys/. After approval, sign with Developer ID plus the provisioning profile, and WebKit handles WebAuthn natively. The Settings window shows the current status.
+- **Passkeys:** Vane has its own passkey authenticator: sites can create and use passkeys after Touch ID, stored on this Mac. Passkeys already in iCloud Keychain or on your phone work once Apple grants the `com.apple.developer.web-browser.public-key-credential` entitlement. Only the Account Holder of a paid Apple Developer organization can request it, at https://developer.apple.com/contact/request/macos-browsers-passkeys/. After approval, sign with Developer ID plus the provisioning profile, and WebKit handles WebAuthn natively. The Settings window shows the current status.
 - **Saved iCloud Keychain passwords:** Apple offers no API for third-party browsers to read or write them. Chrome and Arc only get them through Apple's extension, which Apple allow-lists per browser. Vane keeps its own passwords in the macOS Keychain instead, and imports them from the Passwords app (File → Import Passwords).
 - **Verification codes from Messages and Mail:** macOS fills these system-wide. This hasn't been checked on a live site yet.
 
