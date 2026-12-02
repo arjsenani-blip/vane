@@ -1134,6 +1134,12 @@ extension NSPasteboard.PasteboardType {
 /// Table that asks for a context menu per row.
 final class SidebarTableView: NSTableView {
     var menuProvider: ((Int) -> NSMenu?)?
+    // Rows are never selected, and by default a table refuses focus for text fields
+    // in unselected rows, which ended a folder rename as soon as it began.
+    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
+        if let field = responder as? NSTextField, field.isEditable { return true }
+        return super.validateProposedFirstResponder(responder, for: event)
+    }
     override func menu(for event: NSEvent) -> NSMenu? {
         let row = self.row(at: convert(event.locationInWindow, from: nil))
         return menuProvider?(row)
@@ -1369,6 +1375,7 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     private let closeButton = NSButton()
     var onRename: ((String) -> Void)?
     var onClose: (() -> Void)?
+    private var originalName = ""
 
     init() {
         super.init(frame: .zero)
@@ -1413,7 +1420,9 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(_ f: FolderRow, style: SidebarStyle) {
-        name.stringValue = f.name
+        // A child tab's title or progress tick reconfigures this row; don't wipe a rename in progress.
+        if name.currentEditor() == nil { name.stringValue = f.name }
+        originalName = f.name
         name.font = .systemFont(ofSize: style.fontSize)
         name.textColor = .labelColor
         // Folders made before category emoji (old by-site groups, hand-made ones) borrow the
@@ -1439,11 +1448,20 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     @objc private func closeClicked() { onClose?() }
 
 
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        name.stringValue = originalName   // Esc cancels
+        window?.makeFirstResponder(nil)
+        return true
+    }
+
     func controlTextDidEndEditing(_ obj: Notification) {
+        guard name.isEditable else { return }
         name.isEditable = false
         name.isSelectable = false
-        let text = name.stringValue.trimmingCharacters(in: .whitespaces)
-        onRename?(text.isEmpty ? "Untitled" : text)
+        let text = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { name.stringValue = originalName; return }
+        if text != originalName { onRename?(text) }
     }
 }
 

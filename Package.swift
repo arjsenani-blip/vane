@@ -15,7 +15,7 @@ let package = Package(
         .target(name: "BrowserCore"),
         .target(
             name: "WebEngine",
-            dependencies: ["BrowserCore", "ContentBlocking"],
+            dependencies: ["BrowserCore", "ContentBlocking", "Credentials"],
             exclude: ["Extensions/INTEGRATION.md"],
             resources: [.copy("Resources/js")]
         ),
@@ -35,5 +35,6 @@ let package = Package(
         .testTarget(name: "ContentBlockingTests", dependencies: ["ContentBlocking"]),
         .testTarget(name: "BrowserImportTests", dependencies: ["BrowserImport", "Persistence", "Credentials"]),
         .testTarget(name: "WebEngineTests", dependencies: ["WebEngine"]),
+        .testTarget(name: "CredentialsTests", dependencies: ["Credentials"]),
     ]
 )

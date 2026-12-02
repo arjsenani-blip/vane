@@ -461,6 +461,8 @@ enum DebugSnapshot {
         print("RESOURCE_HOSTS \(web.url?.host() ?? "") \(result as? String ?? "[]")")
         let globals = try? await web.evaluateJavaScript("JSON.stringify({gtm: !!window.google_tag_manager, googletag: typeof window.googletag === 'object' && !!window.googletag.pubads, fbq: typeof window.fbq, apstag: typeof window.apstag})")
         print("AD_GLOBALS \(globals as? String ?? "?")")
+        let page = try? await web.evaluateJavaScript("JSON.stringify({title: document.title, elements: document.querySelectorAll('*').length, text: (document.body?.innerText ?? '').slice(0, 160)})")
+        print("PAGE \(page as? String ?? "?")")
         let ruleLists = services.blocking.ruleLists.count
         print("RULE_LISTS \(ruleLists) RULES \(services.blocking.ruleCount)")
     }

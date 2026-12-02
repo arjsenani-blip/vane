@@ -10,6 +10,8 @@ public enum Tokens {
         public static let control: CGFloat = 6
         public static let tile: CGFloat = 10
         public static let palette: CGFloat = 18
+        /// Top corners of the window in full screen, where macOS draws none (matches a window's own corners).
+        public static let fullScreenTop: CGFloat = 16
     }
 
     public enum Space {

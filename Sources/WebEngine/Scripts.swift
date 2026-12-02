@@ -235,39 +235,90 @@ enum MediaScript {
     """
 }
 
-/// Without Apple's browser-passkey entitlement, macOS rejects every WebAuthn
-/// request from the app (ASAuthorizationError 1004). Sites like Google then hang
-/// or show a vague error. This page-world shim makes the browser honestly report
-/// "no passkeys", so sites skip straight to password / "Try another way", and
-/// reports explicit (non-conditional) attempts so the app can explain.
+/// Without Apple's browser-passkey entitlement, macOS rejects every WebAuthn request
+/// from the app (ASAuthorizationError 1004). This page-world script answers passkey
+/// requests with Vane's own authenticator instead (PasskeyBridge → SoftwarePasskeys):
+/// it only serializes the request and rebuilds the credential objects; every check and
+/// every signed byte happens in Swift. Conditional (autofill) requests stay pending.
 enum PasskeyShim {
     static let source = """
     (() => {
-      if (!window.PublicKeyCredential || !navigator.credentials) return;
+      const H = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vaneWebAuthn;
+      if (!window.PublicKeyCredential || !navigator.credentials || !H) return;
       const P = window.PublicKeyCredential;
-      const no = () => Promise.resolve(false);
-      try { P.isUserVerifyingPlatformAuthenticatorAvailable = no; } catch (_) {}
-      try { if (P.isConditionalMediationAvailable) P.isConditionalMediationAvailable = no; } catch (_) {}
+      try { P.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true); } catch (_) {}
+      try { if (P.isConditionalMediationAvailable) P.isConditionalMediationAvailable = () => Promise.resolve(false); } catch (_) {}
       try {
         if (P.getClientCapabilities) P.getClientCapabilities = () => Promise.resolve({
           conditionalCreate: false, conditionalGet: false, hybridTransport: false,
-          passkeyPlatformAuthenticator: false, userVerifyingPlatformAuthenticator: false });
+          passkeyPlatformAuthenticator: true, userVerifyingPlatformAuthenticator: true });
       } catch (_) {}
-      const tell = (op) => {
-        try { window.webkit.messageHandlers.vanePasskey.postMessage({ type: 'passkeyBlocked', op, host: location.hostname }); } catch (_) {}
+      const b64 = (v) => {
+        const u = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+        let s = ''; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+        return btoa(s).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
       };
-      for (const op of ['get', 'create']) {
-        const orig = navigator.credentials[op] && navigator.credentials[op].bind(navigator.credentials);
-        if (!orig) continue;
-        navigator.credentials[op] = function (options) {
-          if (options && options.publicKey) {
-            // Conditional (autofill) requests are silent background probes: just decline.
-            if (options.mediation !== 'conditional') tell(op);
-            return Promise.reject(new DOMException('Passkeys are not available in this browser yet.', 'NotAllowedError'));
-          }
-          return orig(options);
-        };
-      }
+      const buf = (s) => {
+        const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4));
+        const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+        return u.buffer;
+      };
+      const own = (proto, props) => {
+        const o = Object.create(proto);
+        for (const k of Object.keys(props)) Object.defineProperty(o, k, { value: props[k], enumerable: true });
+        return o;
+      };
+      const credential = (r, ext) => {
+        const isCreate = r.kind === 'create';
+        const response = isCreate
+          ? own(AuthenticatorAttestationResponse.prototype, {
+              clientDataJSON: buf(r.clientDataJSON), attestationObject: buf(r.attestationObject),
+              getTransports: () => ['internal'], getAuthenticatorData: () => buf(r.authenticatorData),
+              getPublicKey: () => buf(r.publicKey), getPublicKeyAlgorithm: () => -7 })
+          : own(AuthenticatorAssertionResponse.prototype, {
+              clientDataJSON: buf(r.clientDataJSON), authenticatorData: buf(r.authenticatorData),
+              signature: buf(r.signature), userHandle: buf(r.userHandle) });
+        const extensions = ext && ext.credProps ? { credProps: { rk: true } } : {};
+        const json = isCreate
+          ? { clientDataJSON: r.clientDataJSON, attestationObject: r.attestationObject, authenticatorData: r.authenticatorData,
+              transports: ['internal'], publicKey: r.publicKey, publicKeyAlgorithm: -7 }
+          : { clientDataJSON: r.clientDataJSON, authenticatorData: r.authenticatorData, signature: r.signature, userHandle: r.userHandle };
+        return own(P.prototype, {
+          id: r.id, rawId: buf(r.id), type: 'public-key', authenticatorAttachment: 'platform', response,
+          getClientExtensionResults: () => extensions,
+          toJSON: () => ({ id: r.id, rawId: r.id, type: 'public-key', authenticatorAttachment: 'platform',
+                           clientExtensionResults: extensions, response: json }) });
+      };
+      const ask = async (req, ext) => {
+        const r = await H.postMessage(req);
+        if (r && r.error) throw new DOMException(r.message || 'The passkey request failed.', r.error);
+        return credential(r, ext);
+      };
+      const orig = { create: navigator.credentials.create.bind(navigator.credentials), get: navigator.credentials.get.bind(navigator.credentials) };
+      navigator.credentials.create = function (options) {
+        const pk = options && options.publicKey;
+        if (!pk) return orig.create(options);
+        try {
+          return ask({ op: 'create', rpId: pk.rp && pk.rp.id, challenge: b64(pk.challenge),
+                       user: { id: b64(pk.user.id), name: pk.user.name, displayName: pk.user.displayName },
+                       algs: (pk.pubKeyCredParams || []).map((p) => p.alg),
+                       exclude: (pk.excludeCredentials || []).map((c) => b64(c.id)) }, pk.extensions);
+        } catch (e) { return Promise.reject(new DOMException(String(e), 'TypeError')); }
+      };
+      navigator.credentials.get = function (options) {
+        const pk = options && options.publicKey;
+        if (!pk) return orig.get(options);
+        if (options.mediation === 'conditional') {
+          return new Promise((_, reject) => {
+            const s = options.signal;
+            if (s) s.addEventListener('abort', () => reject(s.reason || new DOMException('Aborted', 'AbortError')), { once: true });
+          });
+        }
+        try {
+          return ask({ op: 'get', rpId: pk.rpId, challenge: b64(pk.challenge),
+                       allow: (pk.allowCredentials || []).map((c) => b64(c.id)) }, pk.extensions);
+        } catch (e) { return Promise.reject(new DOMException(String(e), 'TypeError')); }
+      };
     })();
     """
 }
