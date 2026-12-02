@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             SettingsWindow.runDebugSnapshotIfRequested(services: services)
             services.runImportDebugIfRequested()
             EnergyBench.runIfRequested(services: services)
+            Updater.shared.start(services: services)
         }
     }
 
@@ -46,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: File
     @objc func newTab() { front?.openPalette(.newTab) ?? services.newWindow() }
     @objc func newWindow() { services.newWindow() }
+    @objc func checkForUpdates() { Updater.shared.checkNow() }
     @objc func newPrivateWindow() { services.newPrivateWindow() }
     @objc func openLocation() { front?.openPalette(.navigate) }
     @objc func closeTab() { front?.closeCurrentTab() }
