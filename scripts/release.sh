@@ -45,7 +45,8 @@ BUILD=$(( $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST") + 1 ))
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $BUILD" "$PLIST"
 [ $DRY = 1 ] && trap 'git checkout -- "$PLIST"' EXIT
 
-swift test ${VANE_TEST_SKIP:+--skip "$VANE_TEST_SKIP"} >>"$LOG" 2>&1 || { grep -E "error:|✘" "$LOG" | head -20; die "tests failed (log: $LOG)"; }
+SKIP=(); [ -n "${VANE_TEST_SKIP:-}" ] && SKIP=(--skip "$VANE_TEST_SKIP")
+swift test "${SKIP[@]}" >>"$LOG" 2>&1 || { grep -E "error:|✘" "$LOG" | head -20; die "tests failed (log: $LOG)"; }
 DMG_LINE=$(scripts/make-dmg.sh | tail -1)
 DMG=build/Vane-$VERSION.dmg
 [ -f "$DMG" ] || die "no $DMG ($DMG_LINE)"
