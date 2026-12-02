@@ -52,6 +52,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func reopenClosedTab() { front?.reopenClosedTab() }
 
     @objc func importPasswords() {
+        // Apple gives third-party browsers no live access to iCloud Passwords, so the way in is
+        // the Passwords app's own export (File › Export All Passwords…).
+        let guide = NSAlert()
+        guide.messageText = "Import your passwords"
+        guide.informativeText = "From iCloud Passwords: in the Passwords app choose File \u{203A} Export All Passwords\u{2026}, save the file, then choose it here. Chrome, Safari and Firefox exports work too."
+        guide.addButton(withTitle: "Choose File\u{2026}")
+        guide.addButton(withTitle: "Open Passwords")
+        guide.addButton(withTitle: "Cancel")
+        switch guide.runModal() {
+        case .alertFirstButtonReturn: break
+        case .alertSecondButtonReturn:
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Passwords") {
+                NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+            }
+            return
+        default: return
+        }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.message = "Choose a CSV exported from Passwords, Safari or Chrome."

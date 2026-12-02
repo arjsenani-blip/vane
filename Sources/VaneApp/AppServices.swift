@@ -409,6 +409,11 @@ extension AppServices: WebTabDelegate {
         // Only trust messages whose host matches the tab's top-level page.
         guard host == tab.url?.host() else { return }
         switch type {
+        case "formsFound" where body["signUp"] as? Bool == true && !isPrivate(tab.id):
+            // Sign-up form: offer a strong password; the usual save prompt follows the submit.
+            CredentialBanner.show(in: window(showing: tab.id), symbol: "key.viewfinder",
+                                  text: "Use a strong password for \(host)?", primary: "Use Strong Password", secondary: "Not Now", timeout: 15,
+                                  primaryAction: { tab.fillNewPassword(PasswordGenerator.strong()) })
         case "formsFound":
             Task { [weak self] in
                 guard let self else { return }

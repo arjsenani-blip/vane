@@ -117,9 +117,10 @@
       var g = null;
       for (var i = 0; i < seenScopes.length; i++) if (seenScopes[i] === scope) g = groups[i];
       if (!g) {
-        g = { scope: scope, password: null, newPassword: null, username: null };
+        g = { scope: scope, password: null, newPassword: null, username: null, all: [] };
         groups.push(g); seenScopes.push(scope);
       }
+      g.all.push(pw);
       if (ac(pw).indexOf('new-password') !== -1) {
         if (!g.newPassword) g.newPassword = pw;
       } else if (!g.password) {
@@ -127,6 +128,9 @@
       }
     });
     groups.forEach(function (g) {
+      // Sign-up / new password: marked new-password, or password + confirm with no current-password field.
+      g.signUp = !!(g.newPassword && !g.password) ||
+        (g.all.length >= 2 && !g.all.some(function (el) { return ac(el).indexOf('current-password') !== -1; }));
       var anchor = g.password || g.newPassword;
       g.username = anchor ? findUsernameFor(anchor) : null;
     });
@@ -145,9 +149,10 @@
     var groups = scanForms();
     var hasPassword = groups.length > 0;
     var identifier = hasPassword ? null : scanIdentifierOnly();
-    var signature = hasPassword ? 'pw:' + groups.length : (identifier ? 'id' : '');
+    var signUp = groups.some(function (g) { return g.signUp; });
+    var signature = hasPassword ? 'pw:' + groups.length + (signUp ? 'n' : '') : (identifier ? 'id' : '');
     if (signature && signature !== lastSignature) {
-      post({ type: 'formsFound', host: HOST, hasPassword: hasPassword, isTopFrame: IS_TOP });
+      post({ type: 'formsFound', host: HOST, hasPassword: hasPassword, signUp: signUp, isTopFrame: IS_TOP });
     }
     lastSignature = signature;
   }
@@ -202,8 +207,22 @@
     return filled;
   }
 
+  // Fills a generated password into every new-password field (password + confirm) of the
+  // sign-up form, focused one first.
+  function fillNew(password) {
+    var groups = scanForms().filter(function (g) { return g.signUp; });
+    var active = document.activeElement;
+    var g = groups.filter(function (x) { return x.scope !== document && x.scope.contains(active); })[0] || groups[0];
+    if (!g || !password) return false;
+    var targets = g.all.filter(function (el) { return ac(el).indexOf('current-password') === -1; });
+    targets.forEach(function (el) { setValue(el, String(password)); });
+    if (targets.length) targets[targets.length - 1].blur();
+    return targets.length > 0;
+  }
+
   // Only visible inside the "vane-autofill" content world.
   Object.defineProperty(window, '__vaneFill', { value: fill, writable: false, configurable: false, enumerable: false });
+  Object.defineProperty(window, '__vaneFillNew', { value: fillNew, writable: false, configurable: false, enumerable: false });
 
   // ---- Submit capture ----
 

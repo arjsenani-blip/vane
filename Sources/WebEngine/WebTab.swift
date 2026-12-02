@@ -213,6 +213,12 @@ public final class WebTab: NSObject {
         view.evaluateJavaScript("window.__vaneFill && window.__vaneFill(\(us), \(ps));", in: nil, in: Worlds.autofill)
     }
 
+    /// Puts a generated password into the page's sign-up form (password and confirm fields).
+    public func fillNewPassword(_ password: String) {
+        guard let view = webView, let p = try? JSONEncoder().encode(password), let ps = String(data: p, encoding: .utf8) else { return }
+        view.evaluateJavaScript("window.__vaneFillNew && window.__vaneFillNew(\(ps));", in: nil, in: Worlds.autofill)
+    }
+
     // MARK: Observation
 
     private func observe(_ view: WKWebView) {
