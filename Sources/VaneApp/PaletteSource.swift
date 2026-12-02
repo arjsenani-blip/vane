@@ -32,6 +32,7 @@ final class PaletteSource: PaletteDataSource {
         PaletteCommand(id: "find", title: "Find on Page", aliases: ["search page"], shortcut: "⌘F", icon: "text.magnifyingglass"),
         PaletteCommand(id: "library", title: "Downloads and Media", aliases: ["downloads", "files", "library", "images"], shortcut: "⌥⌘J", icon: "tray.and.arrow.down"),
         PaletteCommand(id: "playPause", title: "Play or Pause Media", aliases: ["music", "video", "pause", "resume"], icon: "playpause"),
+        PaletteCommand(id: "calculator", title: "Graphing Calculator (Desmos)", aliases: ["desmos", "calc", "graph", "math", "plot"], icon: "function"),
         PaletteCommand(id: "pip", title: "Picture in Picture", aliases: ["pip", "float video"], icon: "pip.enter"),
         PaletteCommand(id: "tabsOnTop", title: "Switch Tab Layout (Sidebar / Top)", aliases: ["horizontal tabs", "vertical tabs", "tab bar"], icon: "rectangle.topthird.inset.filled"),
         PaletteCommand(id: "sidebar", title: "Toggle Sidebar", aliases: ["hide sidebar", "focus"], shortcut: "⌘S", icon: "sidebar.left"),
@@ -204,6 +205,7 @@ final class PaletteSource: PaletteDataSource {
             case "library": c.openLibrary()
             case "playPause": c.toggleMediaAnywhere()
             case "pip": c.pictureInPictureAnywhere()
+            case "calculator": c.toggleCalculator()
             case "sleep": c.hibernateCurrentSpaceBackground()
             case "newSpace": c.newSpace()
             case "newFolder": c.newFolder()

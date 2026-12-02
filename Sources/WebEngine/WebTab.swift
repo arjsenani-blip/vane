@@ -392,7 +392,28 @@ extension WebTab: WKNavigationDelegate {
 
 extension WebTab: WKUIDelegate {
     public func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        delegate?.webTab(self, openInNewTab: action.request, background: false, configuration: configuration)
+        // Popup blocker: only a tab on screen, within a few seconds of a click or key press.
+        guard webView.window != nil, UserInput.isRecent(Self.popupGestureWindow) else { return nil }
+        return delegate?.webTab(self, openInNewTab: action.request, background: false, configuration: configuration)
+    }
+
+    /// Long enough for a click → fetch → window.open round trip, short enough that idle pages can't pop up.
+    static let popupGestureWindow: TimeInterval = 5
+
+    /// WebKit SPI (WKUIDelegatePrivate). Without it, every `document.requestStorageAccess()`
+    /// is refused, so cross-site frames that need their own cookies stay signed out
+    /// (Google Drive file previews and NotebookLM media on googleusercontent.com).
+    /// Same-organization pairs are granted silently, as Safari's quirks do; others ask.
+    @objc(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:completionHandler:)
+    func _webView(_ webView: WKWebView, requestStorageAccessPanelForDomain requesting: String, underCurrentDomain current: String, completionHandler: @escaping (Bool) -> Void) {
+        if StorageAccess.sameOrganization(requesting, current) { completionHandler(true); return }
+        guard let window = webView.window, window.attachedSheet == nil else { completionHandler(false); return }
+        let alert = NSAlert()
+        alert.messageText = "Allow \(requesting) to use cookies and website data while you're on \(current)?"
+        alert.informativeText = "This lets the embedded content keep you signed in. It also lets \(requesting) see that you're on \(current)."
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Don't Allow")
+        alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
     }
 
     public func webViewDidClose(_ webView: WKWebView) {
@@ -589,6 +610,21 @@ public enum LoadFailure {
 
 /// When the user last clicked or typed anywhere in the app. Gates downloads started by
 /// embedded frames: allowed just after real input, refused otherwise.
+enum StorageAccess {
+    /// Registrable domains run by one organization. A frame from one asking for
+    /// storage access under another is first-party in all but name.
+    static let organizations: [Set<String>] = [
+        ["google.com", "googleusercontent.com", "gstatic.com", "youtube.com", "googleapis.com", "withgoogle.com"],
+        ["collegeboard.org", "collegeboard.com"],
+        ["microsoft.com", "live.com", "office.com", "sharepoint.com", "microsoftonline.com"],
+    ]
+
+    static func sameOrganization(_ a: String, _ b: String) -> Bool {
+        let a = a.lowercased(), b = b.lowercased()
+        return a == b || organizations.contains { $0.contains(a) && $0.contains(b) }
+    }
+}
+
 @MainActor
 enum UserInput {
     private(set) static var last = Date.distantPast

@@ -21,7 +21,7 @@ public struct PrivacySettings: Sendable, Equatable {
     public var httpsOnly = true
     public var stripTrackingParameters = true
     /// True only when the app carries Apple's browser-passkey entitlement;
-    /// otherwise pages are told passkeys are unavailable (see PasskeyShim).
+    /// otherwise Vane's own authenticator answers (PasskeyShim + PasskeyBridge).
     public var passkeysAvailable = false
     /// Sites (keys from SiteSettingsStore) the user turned fingerprint protection off for.
     public var fingerprintExempt: Set<String> = []
@@ -54,7 +54,7 @@ public final class ProfileContext {
         reloadRules()
         userContent.add(ScriptRelay(self), contentWorld: Worlds.autofill, name: "vaneAutofill")
         userContent.add(ScriptRelay(self), contentWorld: Worlds.media, name: "vaneMedia")
-        userContent.add(ScriptRelay(self), contentWorld: .page, name: "vanePasskey")
+        userContent.addScriptMessageHandler(PasskeyBridge(), contentWorld: .page, name: PasskeyBridge.name)
     }
 
     func register(_ tab: WebTab, for view: WKWebView) { live[ObjectIdentifier(view)] = WeakTab(tab: tab) }
@@ -72,8 +72,9 @@ public final class ProfileContext {
         config.mediaTypesRequiringUserActionForPlayback = .audio
         config.preferences.isFraudulentWebsiteWarningEnabled = true
         config.preferences.isElementFullscreenEnabled = true
-        // Popup blocker: window.open only from a user gesture.
-        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // Popup blocker lives in WebTab.createWebViewWith: WebKit's own gesture check drops
+        // window.open that follows an await (sign-in flows like AP Classroom open the app that way).
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.defaultWebpagePreferences.preferredHTTPSNavigationPolicy = settings.httpsOnly ? .userMediatedFallbackToHTTP : .keepAsRequested
         config.upgradeKnownHostsToHTTPS = true
@@ -97,7 +98,7 @@ public final class ProfileContext {
 
     private func installScripts() {
         if !settings.passkeysAvailable {
-            userContent.addUserScript(WKUserScript(source: PasskeyShim.source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+            userContent.addUserScript(WKUserScript(source: PasskeyShim.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         }
         if settings.fingerprintProtection {
             userContent.addUserScript(WKUserScript(source: Farbling.source(seed: sessionSeed, exempt: settings.fingerprintExempt), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))

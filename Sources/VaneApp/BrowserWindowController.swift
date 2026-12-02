@@ -122,6 +122,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     enum PaletteMode { case newTab, navigate, command }
 
+    private static let screenKey = "VaneMainWindowScreen"
+    private var lastScreenFrame: NSRect = .zero
+
+    /// Dragged to (or reopened on) a screen of another size: keep the window's share of it.
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard let window, let screen = window.screen?.visibleFrame, screen != lastScreenFrame,
+              !window.styleMask.contains(.fullScreen) else { return }
+        // Not while the user drags it across: resizing under the pointer feels broken.
+        if lastScreenFrame != .zero, lastScreenFrame.size != screen.size, NSEvent.pressedMouseButtons == 0 {
+            window.setFrame(WindowSizing.scale(window.frame, from: lastScreenFrame, to: screen), display: true, animate: false)
+        }
+        lastScreenFrame = screen
+        UserDefaults.standard.set(NSStringFromRect(screen), forKey: Self.screenKey)
+    }
+
     init(app: AppServices, spaceID: UUID? = nil, isPrivate: Bool = false) {
         self.app = app
         self.spaceID = spaceID
@@ -213,14 +228,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         ])
         window.contentViewController = root
         // The split view sizes the window to its fitting size; restore ours.
+        let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
         if !window.setFrameUsingName("VaneMainWindow") || window.frame.width < 900 {
-            let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
-            let size = NSSize(width: min(1320, screen.width * 0.86), height: min(860, screen.height * 0.88))
-            window.setFrame(NSRect(origin: .zero, size: size), display: false)
-            window.center()
+            window.setFrame(WindowSizing.defaultFrame(in: screen), display: false)
+        } else if let saved = UserDefaults.standard.string(forKey: Self.screenKey).map(NSRectFromString), saved != screen {
+            // Saved on a screen of another size (another Mac, or a display that's gone): scale it.
+            window.setFrame(WindowSizing.scale(window.frame, from: saved, to: screen), display: false)
+        } else {
+            window.setFrame(WindowSizing.fit(window.frame, in: screen), display: false)
         }
+        lastScreenFrame = screen
+        UserDefaults.standard.set(NSStringFromRect(screen), forKey: Self.screenKey)
         if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames VaneSplit2") == nil {
-            split.splitView.setPosition(Tokens.Size.sidebarDefault, ofDividerAt: 0)
+            split.splitView.setPosition(WindowSizing.sidebarWidth(forWindowWidth: window.frame.width, min: Tokens.Size.sidebarMin, max: Tokens.Size.sidebarDefault + 48), ofDividerAt: 0)
         }
 
         split.splitView.dividerStyle = .thin
@@ -767,6 +787,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         select(id)
     }
 
+    /// Desmos graphing calculator in a pane beside the tab on screen; again takes it back out.
+    func toggleCalculator() {
+        let isCalc = { (t: TabID) in self.store.tabs[t]?.url?.host?.hasSuffix("desmos.com") == true }
+        if let shown = shownSelection, let g = windowSpace.split(containing: shown), let calc = g.tabs.first(where: isCalc) {
+            store.removeFromSplit(calc)
+            if let other = g.tabs.first(where: { $0 != calc }) { select(other) }
+            return
+        }
+        let calc = windowSpace.allTabs.first(where: isCalc)
+            ?? store.openTab(URL(string: "https://www.desmos.com/calculator"), select: shownSelection == nil, in: windowSpace.id)
+        if shownSelection == nil || shownSelection == calc { select(calc) } else { openInSplit(calc) }
+    }
+
     /// ⌃⇧−: the focused tab leaves its split (it stays open, on its own).
     func removeFromSplit() {
         guard let id = shownSelection, windowSpace.split(containing: id) != nil else { return }
@@ -894,6 +927,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     // MARK: Window
+
+    /// Full screen has square screen edges; round the window's top corners over black so
+    /// the green button doesn't leave a hard-edged slab.
+    func windowWillEnterFullScreen(_ notification: Notification) { setFullScreenCorners(true) }
+    func windowDidExitFullScreen(_ notification: Notification) { setFullScreenCorners(false) }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { setFullScreenCorners(false) }
+
+    private func setFullScreenCorners(_ on: Bool) {
+        guard let window, let view = window.contentView else { return }
+        view.wantsLayer = true
+        view.layer?.cornerRadius = on ? Tokens.Radius.fullScreenTop : 0
+        view.layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        view.layer?.masksToBounds = on
+        window.backgroundColor = on ? .black : .windowBackgroundColor
+    }
 
     func windowWillClose(_ notification: Notification) {
         app.extensions.didClose(window: extensionWindow, owner: self)
@@ -1131,6 +1179,30 @@ extension BrowserWindowController: SidebarDelegate {
         store.updateFolder(id) { $0.name = name }
     }
 
+    /// Any emoji for a folder: a small sheet with the system emoji picker open beside it.
+    private func chooseFolderEmoji(_ id: UUID) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Folder Emoji"
+        alert.informativeText = "Pick an emoji from the viewer, or type one."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 60, height: 28))
+        field.font = .systemFont(ofSize: 18)
+        field.alignment = .center
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Set")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn,
+                  let first = field.stringValue.trimmingCharacters(in: .whitespaces).first,
+                  first.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0xFF) })
+            else { return }
+            self?.store.updateFolder(id) { $0.icon = String(first) }
+        }
+        DispatchQueue.main.async { NSApp.orderFrontCharacterPalette(field) }
+    }
+
+
     func sidebarFolderMenu(_ id: UUID) -> NSMenu? {
         guard let folder = windowSpace.folders.first(where: { $0.id == id }) else { return nil }
         let menu = NSMenu()
@@ -1159,6 +1231,11 @@ extension BrowserWindowController: SidebarDelegate {
             item.state = folder.icon == emoji ? .on : .off
             iconMenu.addItem(item)
         }
+        iconMenu.addItem(.separator())
+        iconMenu.addItem(ClosureMenuItem(title: "Any Emoji…") { [weak self] in self?.chooseFolderEmoji(id) })
+        let auto = ClosureMenuItem(title: "Automatic") { [weak self] in self?.store.updateFolder(id) { $0.icon = nil } }
+        auto.state = folder.icon == nil ? .on : .off
+        iconMenu.addItem(auto)
         icons.submenu = iconMenu
         menu.addItem(icons)
         menu.addItem(.separator())
