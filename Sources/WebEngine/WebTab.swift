@@ -392,6 +392,13 @@ extension WebTab: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         DownloadCenter.shared.track(download, ephemeral: !context.dataStore.isPersistent)
     }
+
+    /// Right-click "Download Image" / "Download Linked File": WebKit hands these to this
+    /// (WKNavigationDelegatePrivate) callback only; without it the download is dropped silently.
+    @objc(_webView:contextMenuDidCreateDownload:)
+    public func webView(_ webView: WKWebView, contextMenuDidCreateDownload download: WKDownload) {
+        DownloadCenter.shared.track(download, ephemeral: !context.dataStore.isPersistent)
+    }
 }
 
 // MARK: - UI
