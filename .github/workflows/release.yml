@@ -1,0 +1,47 @@
+# Publishes a patch release every 5 days if main has new commits since the last v* tag.
+# Also runnable by hand (Actions → Release → Run workflow), optionally as a dry run.
+name: Release
+on:
+  schedule:
+    - cron: "0 15 */5 * *"   # 15:00 UTC on days 1, 6, 11, 16, 21, 26, 31
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "patch, minor, major or X.Y.Z"
+        default: patch
+      dry_run:
+        description: "Build and test only; publish nothing"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    # Needs the macOS 26.2+ SDK (PasskeyAuthorization uses #available(macOS 26.2)); deployment target stays 15.4.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0   # tags and history for the "anything new?" check
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Hits a live third-party DoH resolver (Mullvad); flaky off a home network.
+          VANE_TEST_SKIP: resolverSwitchesAtRuntime
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          swift --version | head -1
+          scripts/release.sh "${{ inputs.bump || 'patch' }}" --if-changed ${{ inputs.dry_run && '--dry-run' || '' }}
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: build/*.log
+          if-no-files-found: ignore
