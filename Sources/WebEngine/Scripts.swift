@@ -32,7 +32,10 @@ enum Farbling {
         (() => {
           'use strict';
           // Sites the user switched protection off for (matched on the top page's host).
-          const topHost = (location.ancestorOrigins && location.ancestorOrigins.length) ? new URL(location.ancestorOrigins[location.ancestorOrigins.length - 1]).hostname : location.hostname;
+          // Google's sandboxed renderers (NotebookLM apps, Translate) hand their content over in a timed handshake; stay out.
+          if (location.hostname.endsWith('.usercontent.goog')) return;
+          const top = (location.ancestorOrigins && location.ancestorOrigins.length) ? location.ancestorOrigins[location.ancestorOrigins.length - 1] : location.origin;
+          const topHost = (() => { try { return new URL(top).hostname; } catch (_) { return location.hostname; } })();
           if (\(exemptJSON).some(h => topHost === h || topHost.endsWith('.' + h))) return;
           const seed = \(seed) ^ [...location.hostname.split('.').slice(-2).join('.')].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
           let s = seed >>> 0;
