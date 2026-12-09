@@ -251,9 +251,12 @@ enum DebugSnapshot {
                         try? await Task.sleep(for: .milliseconds(60))
                     }
                     services.newPrivateWindow()
-                    services.frontController?.navigate(to: URL(string: "https://example.org")!, newTab: true)
+                    // Not frontController: in the background the main window can still be key.
+                    var priv: BrowserWindowController?
+                    services.forEachController { if $0.isPrivateWindow { priv = $0 } }
+                    priv?.navigate(to: URL(string: "https://example.org")!, newTab: true)
                     try? await Task.sleep(for: .milliseconds(200))
-                    services.frontController?.window?.close()
+                    priv?.window?.close()
                     let extra = services.store.addSpace(name: "Doomed", accentHue: 0.1, newProfile: true)
                     services.store.openTab(URL(string: "https://example.net"), in: extra.id)
                     c.sidebarSwitchSpace(c.visibleSpaces.firstIndex { $0.id == extra.id } ?? 0)

@@ -335,6 +335,9 @@ extension WebTab: WKNavigationDelegate {
         if action.targetFrame?.isMainFrame == true {
             let wanted = SiteQuirks.userAgent(for: action.request.url?.host())
             if webView.customUserAgent != (wanted ?? "") { webView.customUserAgent = wanted }
+            // HTTPS-only is for http:// links. On an https:// load WebKit's fallback still fires on any failure
+            // (a mistyped domain, a firewall's certificate) and calls it "doesn't support HTTPS"; show our page instead.
+            if action.request.url?.scheme == "https" { preferences.preferredHTTPSNavigationPolicy = .keepAsRequested }
         }
         return (.allow, preferences)
     }
@@ -590,8 +593,11 @@ public enum LoadFailure {
         case NSURLErrorNotConnectedToInternet: return ("You're offline", "Check your Wi-Fi or network connection, then try again.")
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return ("Can't find this site", "The address may be mistyped, or the site's name couldn't be looked up.")
         case NSURLErrorTimedOut: return ("The site took too long to respond", "It may be busy or down. Try again in a moment.")
-        case NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorBadURL:
+        case NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost:
             return ("Couldn't connect to this site", "The site didn't answer, or the connection was dropped. It may be down, or blocked on this network.")
+        // BadURL: the DoH proxy couldn't resolve or reach the host; WebKit hides which, and a typo is the usual cause.
+        case NSURLErrorBadURL:
+            return ("Can't reach this site", "Check the address for typos. Otherwise the site may be down, or blocked on this network.")
         case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
              NSURLErrorServerCertificateNotYetValid, NSURLErrorSecureConnectionFailed:
             return ("This connection isn't secure", "Vane couldn't verify the site's identity, so it didn't load the page.")

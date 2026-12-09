@@ -603,7 +603,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         var initial = ""
         if mode == .navigate { initial = store.selectedTab.flatMap { runtime.tab($0.id)?.url?.absoluteString } ?? "" }
         if mode == .command { initial = ">" }
-        palette.model.placeholder = mode == .newTab ? "Search or enter address" : "Search tabs, history, or type a command"
+        palette.model.placeholder = switch mode {
+        case .newTab: "Search or enter address"
+        case .command: "Type a command (⌫ to search tabs and history)"  // ⌘K opens in the Actions chip
+        case .navigate: "Search tabs, history, or type a command"
+        }
         let engine = SearchEngine.current
         let remote = SearchEngine.suggestionsEnabled && engine.suggestTemplate != nil
             && !isPrivateWindow && !app.privateProfiles.contains(store.currentSpace.profileID)
@@ -1335,7 +1339,9 @@ extension BrowserWindowController: SidebarDelegate {
     func openLibrary(from view: NSView? = nil, tab: LibraryModel.Tab? = nil) {
         library.model.accentHue = Tokens.accentHue
         library.model.items = DownloadCenter.shared.items.map(ChromeUI.LibraryItem.init)
-        guard let anchor = view ?? sidebar.view.window.flatMap({ _ in sidebar.view }) else { return }
+        // Tabs on top or a hidden sidebar: anchor to whatever chrome is on screen, or ⌥⌘J does nothing.
+        let side: NSView? = sidebar.view.window != nil && !sidebar.view.isHiddenOrHasHiddenAncestor ? sidebar.view : nil
+        guard let anchor = view ?? side ?? (tabsOnTop && topBar.window != nil ? topBar : window?.contentView) else { return }
         library.toggle(relativeTo: anchor, actions: self, tab: tab)
     }
 

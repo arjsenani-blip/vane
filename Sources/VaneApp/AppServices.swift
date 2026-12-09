@@ -81,6 +81,10 @@ final class AppServices {
         if privacy.blockContent { await blocking.start() }
         do {
             dnsProxy.onSystemDNSFallback { [weak self] in
+                // At most once a week: on a network that always blocks DoH it otherwise covers the page every launch.
+                let key = "dnsFallbackNoticeShownAt", d = UserDefaults.standard
+                guard Date().timeIntervalSince1970 - d.double(forKey: key) > 7 * 86400 else { return }
+                d.set(Date().timeIntervalSince1970, forKey: key)
                 CredentialBanner.show(in: self?.frontController?.window, symbol: "exclamationmark.shield",
                                       text: "This network blocks private DNS, so Vane is using the network's DNS for now.",
                                       primary: "OK", secondary: "Details", timeout: 15, primaryAction: {},
