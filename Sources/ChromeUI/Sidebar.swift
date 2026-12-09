@@ -2114,9 +2114,12 @@ public extension NSImage {
 enum TabPreview {
     private static var popover: NSPopover?
     private static var pending: DispatchWorkItem?
+    private static var watchdog: Timer?
 
     static func hover(_ id: TabID?, from view: NSView, title: String, image: @escaping (TabID) -> NSImage?) {
         pending?.cancel()
+        watchdog?.invalidate()
+        watchdog = nil
         popover?.close()
         popover = nil
         guard let id else { return }
@@ -2137,6 +2140,14 @@ enum TabPreview {
             p.animates = !Tokens.Motion.reduceMotion
             p.show(relativeTo: view.bounds, of: view, preferredEdge: .maxX)
             popover = p
+            // The row's mouse-exit can be lost (row reloaded or scrolled away, app switched): close once the pointer is off it.
+            watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak view] _ in
+                MainActor.assumeIsolated {
+                    guard let view, let window = view.window, window.isVisible, NSApp.isActive,
+                          window.convertToScreen(view.convert(view.bounds, to: nil)).contains(NSEvent.mouseLocation)
+                    else { hover(nil, from: NSView(), title: "") { _ in nil }; return }
+                }
+            }
         }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)

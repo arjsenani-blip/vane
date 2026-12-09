@@ -640,14 +640,16 @@ enum StorageAccess {
     /// Registrable domains run by one organization. A frame from one asking for
     /// storage access under another is first-party in all but name.
     static let organizations: [Set<String>] = [
-        ["google.com", "googleusercontent.com", "gstatic.com", "youtube.com", "googleapis.com", "withgoogle.com"],
+        ["google.com", "googleusercontent.com", "gstatic.com", "youtube.com", "googleapis.com", "withgoogle.com", "usercontent.goog"],
         ["collegeboard.org", "collegeboard.com"],
         ["microsoft.com", "live.com", "office.com", "sharepoint.com", "microsoftonline.com"],
     ]
 
     static func sameOrganization(_ a: String, _ b: String) -> Bool {
         let a = a.lowercased(), b = b.lowercased()
-        return a == b || organizations.contains { $0.contains(a) && $0.contains(b) }
+        // Suffix match: *.usercontent.goog is a public suffix, so WebKit hands us "x.scf.usercontent.goog".
+        let owns = { (org: Set<String>, d: String) in org.contains { d == $0 || d.hasSuffix("." + $0) } }
+        return a == b || organizations.contains { owns($0, a) && owns($0, b) }
     }
 }
 
