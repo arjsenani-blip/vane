@@ -68,7 +68,11 @@ public enum AppPaths {
     /// bundles (bundle ID ending in .dev), so test runs never touch real data.
     public static var support: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dev = Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true
-        return base.appending(path: dev ? "Vane Dev" : "Vane", directoryHint: .isDirectory)
+        // Dev bundles may point at a scratch folder, so harness fixtures never land in a real session.
+        if isDev, let dir = ProcessInfo.processInfo.environment["VANE_SUPPORT"], !dir.isEmpty {
+            return URL(fileURLWithPath: dir, isDirectory: true)
+        }
+        return base.appending(path: isDev ? "Vane Dev" : "Vane", directoryHint: .isDirectory)
     }
+    public static var isDev: Bool { Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true }
 }

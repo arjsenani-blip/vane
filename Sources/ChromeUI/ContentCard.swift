@@ -14,7 +14,6 @@ public final class ContentCard: NSView {
     /// When each page view last left the card. WebKit doesn't always repaint a page that sat
     /// detached (and its process suspended) for minutes: it comes back white though fully loaded.
     private var detachedAt: [ObjectIdentifier: CFTimeInterval] = [:]
-    private var trailing: NSLayoutConstraint?
     /// Split panes only: an × on hover that takes this pane out of the split (the tab stays open).
     public var onUnsplit: (() -> Void)?
     private let unsplitButton = NSButton()
@@ -145,19 +144,15 @@ public final class ContentCard: NSView {
         current = view
         emptyView.isHidden = view != nil
         if let view {
-            view.translatesAutoresizingMaskIntoConstraints = false
+            // Autoresizing, not constraints: a constrained WKWebView goes blank in element fullscreen once
+            // Live Text analyses a paused video (WebKit bug 258933), and stays white until reload.
+            view.translatesAutoresizingMaskIntoConstraints = true
+            view.autoresizingMask = [.width, .height]
+            view.frame = clip.bounds
             clip.addSubview(view, positioned: .below, relativeTo: snapshotView)
-            let trailing = view.trailingAnchor.constraint(equalTo: clip.trailingAnchor)
-            self.trailing = trailing
-            NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-                trailing,
-                view.topAnchor.constraint(equalTo: clip.topAnchor),
-                view.bottomAnchor.constraint(equalTo: clip.bottomAnchor),
-            ])
             let key = ObjectIdentifier(view)
             if let left = detachedAt.removeValue(forKey: key), CACurrentMediaTime() - left > 20 {
-                forceRepaint(view, trailing: trailing)
+                forceRepaint(view)
             }
         }
         if let snapshot {
@@ -180,12 +175,11 @@ public final class ContentCard: NSView {
 
     /// A one-pixel resize for a single frame: WebKit relayouts and repaints every tile, which
     /// brings back a page that would otherwise stay blank. Invisible at the card's edge.
-    private func forceRepaint(_ view: NSView, trailing: NSLayoutConstraint) {
-        trailing.constant = -1
-        layoutSubtreeIfNeeded()
-        DispatchQueue.main.async { [weak self] in
-            guard self?.trailing === trailing else { return }
-            trailing.constant = 0
+    private func forceRepaint(_ view: NSView) {
+        view.setFrameSize(NSSize(width: max(clip.bounds.width - 1, 0), height: clip.bounds.height))
+        DispatchQueue.main.async { [weak self, weak view] in
+            guard let self, let view, view.superview === self.clip else { return }
+            view.frame = self.clip.bounds
         }
     }
 

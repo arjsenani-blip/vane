@@ -144,6 +144,10 @@ final class AppServices {
             window.setFrame(NSRect(origin: origin, size: size), display: false)
         }
         controllers.append(c)
+        // Dev harness runs beside someone using the Mac: keep the window off every screen.
+        if AppPaths.isDev, ProcessInfo.processInfo.environment["VANE_OFFSCREEN"] == "1", let w = c.window {
+            w.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+        }
         c.showWindow(nil)
         if c.windowSpace.allTabs.isEmpty { c.openPalette(.newTab) }
     }

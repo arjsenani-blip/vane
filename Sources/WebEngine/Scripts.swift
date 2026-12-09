@@ -334,4 +334,16 @@ enum SiteQuirks {
     static func userAgent(for host: String?) -> String? {
         host.flatMap { userAgents[$0] }
     }
+
+    /// College Board: myap.collegeboard.org/login sends a signed-in student straight back to
+    /// apstudents (the "Sign in to AP Classroom" loop) unless `DURL` names AP Classroom, the one
+    /// destination myap's own allowlist accepts. myap reads `DURL` raw to the end of the query,
+    /// so it goes last and unencoded.
+    static func redirect(for url: URL) -> URL? {
+        guard url.host()?.lowercased() == "myap.collegeboard.org", url.path == "/login" else { return nil }
+        let query = url.query(percentEncoded: true) ?? ""
+        guard !query.contains("DURL=") else { return nil }
+        let dest = "DURL=https://apclassroom.collegeboard.org/"
+        return URL(string: "https://myap.collegeboard.org/login?" + (query.isEmpty ? dest : query + "&" + dest))
+    }
 }

@@ -261,7 +261,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         cardTopToContainer.isActive = !top
         cardTopToBar.isActive = top
         topBar.isHidden = !top
-        if animated { sideItem.animator().isCollapsed = top } else { sideItem.isCollapsed = top }
+        // `|| sidebarHidden`: this runs after launch restores a hidden sidebar, and used to re-dock it
+        // with the address pill still hidden, leaving no address bar at all.
+        let collapse = top || sidebarHidden
+        if animated { sideItem.animator().isCollapsed = collapse } else { sideItem.isCollapsed = collapse }
         // Inset the card on the left too when there's no sidebar beside it.
         updateCardLeading()
         refresh()
@@ -615,6 +618,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func debugSetPaletteQuery(_ q: String) { palette.model.query = q }
+    func debugDismissPalette() { palette.dismiss() }
     var debugPaletteFrame: NSRect? { palette.debugFrame }
     var debugSidebar: SidebarViewController { sidebar }
 

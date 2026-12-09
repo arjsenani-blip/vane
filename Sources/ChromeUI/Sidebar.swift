@@ -893,6 +893,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if old.name != new.name || old.icon != new.icon || oldStyle.hue != newStyle.hue || titleIcon.image == nil {
             // "homepages 🏠": the space's emoji rides after its name.
             titleLabel.stringValue = NSImage.spaceEmoji(new.icon).map { new.name + " " + $0 } ?? new.name
+            titleLabel.toolTip = new.name   // long names truncate; hover reads the whole thing
             titleIcon.image = NSImage.spaceIcon(new.icon, pointSize: 13)
             titleIcon.contentTintColor = Tokens.accent(hue: newStyle.hue)
         }
@@ -900,7 +901,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             && new.favorites.contains { $0.id == old.selected || $0.id == new.selected }
         if old.favorites != new.favorites || favoriteSelectionChanged || oldStyle != newStyle || favoritesGrid.arrangedSubviews.isEmpty != new.favorites.isEmpty {
             favoritesGrid.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            let favs = Array(new.favorites.prefix(12))
+            let favs = new.favorites   // every favorite: a 13th used to vanish with no way to reach it
             // Six bare icons to a row; a short last row keeps tile size (spacers fill).
             let perRow = 6
             for start in stride(from: 0, to: favs.count, by: perRow) {
@@ -983,6 +984,10 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         } else {
             table.reloadData()
         }
+        // A tab picked from the palette or ⌘1–9 can sit far below the fold; bring it into view.
+        if old.selected != new.selected, let row = items.firstIndex(where: {
+            switch $0 { case .tab(let r, _), .child(let r, _): return r.id == new.selected; default: return false }
+        }) { DispatchQueue.main.async { [weak self] in self?.table.scrollRowToVisible(row) } }   // after row heights settle
     }
 
     func beginRenaming(_ folder: UUID) {
@@ -1400,6 +1405,7 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         closeButton.toolTip = "Close the group and its tabs (⇧⌘T reopens them)"
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
+        closeButton.isHidden = true
         for v in [glyph, name, count, closeButton] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
@@ -1446,6 +1452,18 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     }
 
     @objc private func closeClicked() { onClose?() }
+
+    // Like tab rows: the × only on hover, so a list of folders isn't a column of close buttons.
+    private var tracking: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { closeButton.isHidden = onClose == nil }
+    override func mouseExited(with event: NSEvent) { closeButton.isHidden = true }
 
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

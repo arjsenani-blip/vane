@@ -126,6 +126,62 @@ enum DebugSnapshot {
                 services.store.updateFolder(closed) { $0.isExpanded = false }
                 c.refresh()
             }
+            if args.contains("--worst"), let c = services.frontController {
+                // break-ui fixture: the realistic worst case for every value the chrome renders.
+                let sid = c.windowSpace.id
+                let titles = [
+                    "Quarterly Revenue Reconciliation — Northwind Industries Holdings (FINAL v12, do not edit) – Google Sheets",
+                    "",
+                    "J",
+                    "🔥🔥 New drop!! 限定コレクション 2026 秋冬 — 公式オンラインストア",
+                    "مرحبا بكم في موقعنا الرسمي - الصفحة الرئيسية",
+                    "Tiếng Việt: Hướng dẫn sử dụng chi tiết cho người mới bắt đầu",
+                    "(1,284) Inbox – aleksandra.wisniewska-kowalczyk@northwind-industries-holdings.example.com – Mail",
+                    "https://docs.northwind-industries-holdings.example/very/long/path/that/never/ends?ref=abcdefghijklmnop",
+                    "Loading…",
+                    "Untitled",
+                ]
+                var ids: [TabID] = []
+                for (i, t) in titles.enumerated() {
+                    let host = i == 7 ? "docs.northwind-industries-holdings.example" : "site\(i).worst.example"
+                    let id = services.store.openTab(URL(string: "https://\(host)/p/\(i)"), select: false, in: sid)
+                    services.store.update(id) { $0.title = t; $0.isSleeping = true }
+                    ids.append(id)
+                }
+                // A long tail: an unpaginated list of 60 more.
+                for i in 0..<60 {
+                    let id = services.store.openTab(URL(string: "https://bulk\(i).worst.example/"), select: false, in: sid)
+                    services.store.update(id) { $0.title = "Bulk tab \(i + 1) of 60"; $0.isSleeping = true }
+                }
+                // Favorites overflow: 14 tiles for a grid built around 5–8.
+                for i in 0..<14 {
+                    let id = services.store.openTab(URL(string: "https://fav\(i).worst.example/"), select: false, in: sid)
+                    services.store.update(id) { $0.title = "Favorite \(i)"; $0.isSleeping = true }
+                    services.store.move(id, to: .favorite)
+                }
+                // Pinned with a long title and one with none.
+                services.store.move(ids[0], to: .pinned)
+                services.store.move(ids[1], to: .pinned)
+                // Folders: long name, emoji-only name, empty folder, deep nesting.
+                let longF = services.store.newFolder(in: sid, name: "Research for the Q3 board deck and the investor update (shared with Bartholomew)")
+                services.store.moveTab(ids[3], toFolder: longF)
+                services.store.moveTab(ids[4], toFolder: longF)
+                _ = services.store.newFolder(in: sid, name: "📚")
+                var parent = services.store.newFolder(in: sid, name: "Level 1")
+                for d in 2...6 { if let sub = services.store.newSubfolder(in: parent, name: "Level \(d) nested folder name") { parent = sub } }
+                services.store.moveTab(ids[5], toFolder: parent)
+                // Spaces: long name, emoji name, one-letter name, enough to overflow the rail.
+                for (i, n) in ["Aleksandra's very long work space name for client projects", "🎓", "J", "Side", "Taxes", "Travel", "Reading", "Music"].enumerated() {
+                    let sp = services.store.addSpace(name: n, accentHue: Double(i) / 8, newProfile: false)
+                    services.store.openTab(URL(string: "https://space\(i).worst.example/"), select: true, in: sp.id)
+                }
+                services.store.renameSpace(sid, name: "Wiśniewska-Kowalczyk — Northwind Industries Holdings internal")
+                // A split of the long-title tab and the RTL tab.
+                _ = services.store.split(ids[6], with: ids[4])
+                services.store.select(ids[2])
+                c.refresh()
+                if !args.contains("--palette") { c.debugDismissPalette() }
+            }
             if args.contains("--organize"), let c = services.frontController {
                 let all = services.store.currentSpace.today
                 if all.count >= 4 {

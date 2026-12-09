@@ -258,9 +258,12 @@ public final class WebTab: NSObject {
         guard view.fullscreenState == .notInFullscreen else { return }
         // Back in the card: a one-point resize makes WebKit repaint every tile, in case a layer came back blank.
         DispatchQueue.main.async { [weak view] in
-            guard let view, view.superview != nil else { return }
-            view.setFrameSize(NSSize(width: max(view.frame.width - 1, 0), height: view.frame.height))
-            view.superview?.needsLayout = true   // constraints put it back next pass
+            guard let view, let parent = view.superview else { return }
+            view.setFrameSize(NSSize(width: max(parent.bounds.width - 1, 0), height: parent.bounds.height))
+            DispatchQueue.main.async { [weak view] in
+                guard let view, view.superview === parent else { return }
+                view.frame = parent.bounds
+            }
         }
     }
 
@@ -324,6 +327,10 @@ extension WebTab: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         if action.shouldPerformDownload { return (.download, preferences) }
+        if action.targetFrame?.isMainFrame == true, let url = action.request.url, let fixed = SiteQuirks.redirect(for: url) {
+            webView.load(URLRequest(url: fixed))
+            return (.cancel, preferences)
+        }
         // Site quirks: a different user agent for the few sites that need one.
         if action.targetFrame?.isMainFrame == true {
             let wanted = SiteQuirks.userAgent(for: action.request.url?.host())
