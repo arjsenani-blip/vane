@@ -106,22 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         panel.nameFieldStringValue = ((web.title ?? "").isEmpty ? "Page" : web.title!).replacingOccurrences(of: "/", with: "-") + ".pdf"
         panel.beginSheetModal(for: window) { [weak self] in if $0 == .OK, let url = panel.url { self?.runPrint(saveTo: url) } }
     }
-    /// Paginated output through WebKit's print path; with a URL it saves a PDF instead of showing the print panel.
     private func runPrint(saveTo url: URL?) {
-        guard let web = currentWebView, let window = web.window else { return }
-        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
-        info.horizontalPagination = .fit
-        info.verticalPagination = .automatic
-        info.isVerticallyCentered = false
-        if let url {
-            info.jobDisposition = .save
-            info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
-        }
-        let op = web.printOperation(with: info)
-        op.showsPrintPanel = url == nil
-        op.showsProgressPanel = true
-        op.view?.frame = web.bounds   // WebKit prints blank pages without a frame
-        op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        guard let web = currentWebView, let window = web.window, window.attachedSheet == nil else { return }
+        web.vanePrintOperation(saveTo: url).runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
 
     // MARK: Edit / View

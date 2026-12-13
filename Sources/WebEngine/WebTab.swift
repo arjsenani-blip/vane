@@ -439,6 +439,15 @@ extension WebTab: WKUIDelegate {
         alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
     }
 
+    /// WebKit SPI: `window.print()` lands here; unanswered, the page's Print button does nothing.
+    /// Prints the calling frame (Google Docs prints a PDF from a hidden iframe). The page waits on the handler.
+    @objc(_webView:printFrame:pdfFirstPageSize:completionHandler:)
+    func _webView(_ webView: WKWebView, printFrame frame: AnyObject, pdfFirstPageSize: CGSize, completionHandler: @escaping () -> Void) {
+        guard let window = webView.window, window.attachedSheet == nil else { completionHandler(); return }
+        webView.vanePrintOperation(frame: frame).runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        completionHandler()
+    }
+
     public func webViewDidClose(_ webView: WKWebView) {
         delegate?.webTabDidRequestClose(self)
     }
@@ -667,4 +676,25 @@ enum UserInput {
     }
 
     static func isRecent(_ seconds: TimeInterval) -> Bool { Date().timeIntervalSince(last) < seconds }
+}
+
+extension WKWebView {
+    /// Paginated output through WebKit's print path; with a URL it saves a PDF instead of showing the print panel.
+    public func vanePrintOperation(frame: AnyObject? = nil, saveTo url: URL? = nil) -> NSPrintOperation {
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isVerticallyCentered = false
+        if let url {
+            info.jobDisposition = .save
+            info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
+        }
+        let frameSel = NSSelectorFromString("_printOperationWithPrintInfo:forFrame:")
+        let op = (frame != nil && responds(to: frameSel) ? perform(frameSel, with: info, with: frame)?.takeUnretainedValue() as? NSPrintOperation : nil)
+            ?? printOperation(with: info)
+        op.showsPrintPanel = url == nil
+        op.showsProgressPanel = true
+        op.view?.frame = bounds   // WebKit prints blank pages without a frame
+        return op
+    }
 }
