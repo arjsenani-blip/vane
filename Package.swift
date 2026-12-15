@@ -25,7 +25,8 @@ let package = Package(
         ),
         .target(name: "Persistence", linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "Search", dependencies: ["Persistence", "BrowserCore"]),
-        .target(name: "Credentials"),
+        // Argon2 (Vane Pass) is ~100x slower unoptimized; debug builds would take seconds to unlock.
+        .target(name: "Credentials", swiftSettings: [.unsafeFlags(["-O"])]),
         .target(name: "BrowserImport", dependencies: ["Persistence", "Credentials"]),
         .target(name: "ChromeUI", dependencies: ["BrowserCore", "Search"]),
 

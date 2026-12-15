@@ -15,7 +15,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .spaces: "Spaces"
         case .privacy: "Privacy & Security"
         case .tabs: "Search & Tabs"
-        case .passwords: "Passwords"
+        case .passwords: "Vane Pass"
         case .extensions: "Extensions"
         case .downloads: "Downloads"
         case .about: "About"

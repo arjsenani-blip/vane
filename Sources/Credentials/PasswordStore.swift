@@ -16,15 +16,20 @@ public actor PasswordStore {
     public let gate: UserPresenceGate
     private static let logger = Logger(subsystem: "app.aegis.browser", category: "Credentials")
 
-    /// Keychain-backed store (data-protection keychain, falling back to the login keychain
-    /// automatically when the app lacks the `keychain-access-groups` entitlement).
-    public init(gate: UserPresenceGate = UserPresenceGate()) {
-        self.backend = KeychainBackend()
+    /// Vane Pass: a KeePass (KDBX 4) file at `vaultURL`, opened with a random key kept in the
+    /// login keychain.
+    public init(vaultURL: URL, gate: UserPresenceGate = UserPresenceGate()) {
+        self.backend = VaultBackend(url: vaultURL, key: VaultKey.loadOrCreate)
+        self.vaultURL = vaultURL
         self.gate = gate
     }
 
+    /// Where the vault file lives (nil for the in-memory store).
+    public nonisolated let vaultURL: URL?
+
     init(backend: any CredentialBackend, gate: UserPresenceGate) {
         self.backend = backend
+        self.vaultURL = (backend as? VaultBackend)?.url
         self.gate = gate
     }
 
@@ -140,5 +145,44 @@ public actor PasswordStore {
         var c = credential
         c.password = pw
         return c
+    }
+
+    // MARK: Vane Pass
+
+    /// The vault file's password, to open it in KeePassXC or Strongbox. Always asks for Touch ID.
+    public func vaultPassword(reason: String = "show your Vane Pass vault password") async throws -> String {
+        guard await gate.authenticateUser(reason: reason) else { throw PasswordStoreError.userPresenceRequired }
+        return String(decoding: try VaultKey.loadOrCreate(), as: UTF8.self)
+    }
+
+    /// Saved logins left in the pre–Vane Pass Keychain store. Listing needs no approval.
+    /// Always 0 in the dev build: the old items are shared with the installed app, which owns them.
+    public nonisolated static func legacyKeychainCount() -> Int {
+        guard Bundle.main.bundleIdentifier?.hasSuffix(".dev") != true else { return 0 }
+        return (try? KeychainBackend().listAll().count) ?? 0
+    }
+
+    /// Copies every login from the old Keychain store into the vault, then removes the copied
+    /// Keychain item. macOS asks once per item whose access list names an older build of Vane.
+    /// Returns how many moved and how many couldn't be read (those stay in the Keychain).
+    public func moveLegacyKeychain() -> (moved: Int, failed: Int) {
+        guard Self.legacyKeychainCount() > 0 else { return (0, 0) }
+        let legacy = KeychainBackend()
+        guard let items = try? legacy.listAll() else { return (0, 0) }
+        var moved = 0, failed = 0
+        for c in items {
+            guard let pw = try? legacy.password(host: c.host, account: c.username) else { failed += 1; continue }
+            do {
+                try backend.add(c, password: pw)
+            } catch PasswordStoreError.duplicate {
+                // Already in the vault: keep the vault's copy.
+            } catch {
+                failed += 1; continue
+            }
+            try? legacy.delete(host: c.host, account: c.username)
+            moved += 1
+        }
+        Self.logger.info("Moved \(moved) logins to Vane Pass, \(failed) left in the Keychain")
+        return (moved, failed)
     }
 }

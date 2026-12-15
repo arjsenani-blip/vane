@@ -16,7 +16,7 @@ final class AppServices {
     let sessionStore = SessionStore(directory: AppPaths.support)
     let history: HistoryStore?
     let engine: PaletteEngine
-    let passwords = PasswordStore()
+    let passwords = PasswordStore(vaultURL: AppPaths.support.appendingPathComponent("Vane Pass.kdbx"))
     lazy var credentials = CredentialsCoordinator(store: passwords)
     let blocking = BlockingAdapter()
     let extensions = ExtensionHost()

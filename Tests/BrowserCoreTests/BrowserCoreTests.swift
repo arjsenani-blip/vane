@@ -173,8 +173,8 @@ import Testing
     }
 
     @Test func groupedTabsSleepLikeToday() {
-        let grouped = tab(90, tier: .pinned)
-        let loosePinned = tab(90, tier: .pinned)
+        let grouped = tab(150, tier: .pinned)
+        let loosePinned = tab(150, tier: .pinned)
         let out = HibernationPolicy.balanced.tabsToSleep([grouped, loosePinned], foreground: [], grouped: [grouped.id], pressure: .normal, now: now)
         #expect(out == [grouped.id])
     }

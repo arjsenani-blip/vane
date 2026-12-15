@@ -9,6 +9,9 @@ struct PasswordsPane: View {
     @State private var loadError: String?
     @State private var query = ""
     @State private var confirmDelete: Credential?
+    @State private var legacyCount = 0
+    @State private var moveResult: String?
+    @State private var keyCopied = false
 
     private var filtered: [Credential] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -18,11 +21,47 @@ struct PasswordsPane: View {
     }
 
     var body: some View {
-        SettingsPageHeader(title: "Passwords", subtitle: "Saved in your Mac's Keychain. Vane offers to fill them on matching sites.")
+        SettingsPageHeader(title: "Vane Pass", subtitle: "Your passwords in one encrypted KeePass file (Argon2 + ChaCha20) on this Mac. Vane offers to fill them on matching sites after Touch ID.")
 
         HStack(spacing: 12) {
             SettingsStat(value: loaded ? "\(credentials.count)" : "…", label: "Saved passwords", systemImage: "key.fill", tint: SettingsPane.passwords.tint)
             SettingsStat(value: model.passkeysReady ? "On" : "Unavailable", label: "Passkeys", systemImage: "person.badge.key.fill", tint: model.passkeysReady ? .green : Color(red: 0.55, green: 0.56, blue: 0.60))
+        }
+
+        if legacyCount > 0 || moveResult != nil {
+            SettingsCard(title: "Move Old Passwords", help: "Passwords saved before Vane Pass are still in the Keychain. macOS may ask once for each; choose Always Allow.") {
+                HStack(spacing: 10) {
+                    if legacyCount > 0 {
+                        Button {
+                            Task {
+                                let r = await model.services.passwords.moveLegacyKeychain()
+                                moveResult = r.failed == 0 ? "Moved \(r.moved) passwords into Vane Pass." : "Moved \(r.moved); \(r.failed) couldn’t be read and stay in the Keychain."
+                                legacyCount = PasswordStore.legacyKeychainCount()
+                                await load()
+                            }
+                        } label: { Label("Move \(legacyCount) Passwords into Vane Pass", systemImage: "arrow.down.doc") }
+                    }
+                    if let moveResult { Text(moveResult).font(.system(size: 12)).foregroundStyle(.secondary) }
+                    Spacer()
+                }
+            }
+        }
+
+        SettingsCard(title: "Vault File", help: "Opens in KeePassXC or Strongbox too. Its password stays in your login keychain; copying it asks for Touch ID.") {
+            HStack(spacing: 10) {
+                Button {
+                    if let url = model.services.passwords.vaultURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                } label: { Label("Show in Finder", systemImage: "folder") }
+                Button {
+                    Task {
+                        guard let key = try? await model.services.passwords.vaultPassword() else { return }
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(key, forType: .string)
+                        keyCopied = true
+                    }
+                } label: { Label(keyCopied ? "Copied" : "Copy Vault Password", systemImage: "key.viewfinder") }
+                Spacer()
+            }
         }
 
         SettingsCard(title: "Import", help: "Bring passwords from the Passwords app, Safari or Chrome, or everything from another browser.") {
@@ -45,7 +84,7 @@ struct PasswordsPane: View {
             if let loadError {
                 Label(loadError, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.secondary)
             } else if !loaded {
-                HStack { ProgressView().controlSize(.small); Text("Reading Keychain…").foregroundStyle(.secondary) }
+                HStack { ProgressView().controlSize(.small); Text("Opening Vane Pass…").foregroundStyle(.secondary) }
                     .font(.system(size: 12))
             } else if filtered.isEmpty {
                 VStack(spacing: 6) {
@@ -78,7 +117,7 @@ struct PasswordsPane: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { c in
-            Text("“\(c.username.isEmpty ? "(no username)" : c.username)” is removed from the Keychain.")
+            Text("“\(c.username.isEmpty ? "(no username)" : c.username)” is removed from Vane Pass.")
         }
     }
 
@@ -94,11 +133,12 @@ struct PasswordsPane: View {
     }
 
     private func load() async {
+        legacyCount = PasswordStore.legacyKeychainCount()
         do {
             credentials = try await model.services.passwords.allCredentials()
             loadError = nil
         } catch {
-            loadError = "Couldn't read the Keychain: \(error.localizedDescription)"
+            loadError = "Couldn't open Vane Pass: \(error)"
         }
         loaded = true
     }
