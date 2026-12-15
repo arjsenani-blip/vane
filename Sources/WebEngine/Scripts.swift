@@ -186,9 +186,15 @@ enum MediaScript {
       document.addEventListener('input', (e) => {
         const t = e.target;
         if (!e.isTrusted || !t) return;
-        if (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(checkbox|radio|range|color|file|submit|button|search|password)$/i.test(t.type || ''))) mark(true);
+        if (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(range|color|file|submit|button|search|password)$/i.test(t.type || ''))) mark(true);
       }, true);
       document.addEventListener('submit', () => mark(false), true);
+      // A page keeping state in sessionStorage (sign-in tokens, quiz progress) loses it if the
+      // tab sleeps and reloads, so say so when the tab leaves the screen.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'hidden') return;
+        try { if (sessionStorage.length > 0) h.postMessage({ type: 'session' }); } catch (_) {}
+      }, true);
     })();
     """
 

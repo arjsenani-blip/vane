@@ -144,7 +144,8 @@ public final class TabRuntime {
 
     public func runHibernation(now: Date = Date()) async {
         for t in tabs.values where t.isAwake { await t.refreshMediaState() }
-        for (id, t) in tabs { store.update(id) { $0.activity = t.activity } }
+        // Playing media counts as use, so the idle timeout starts when it stops.
+        for (id, t) in tabs { store.update(id) { $0.activity = t.activity; if t.activity.contains(.playingMedia) { $0.lastActive = now } } }
         let records = tabs.keys.compactMap { store.tabs[$0] }.filter { !$0.isSleeping }
         let policy = onBattery ? hibernation.onBattery() : hibernation
         let grouped = Set(store.spaces.flatMap { $0.folders.flatMap(\.tabs) })

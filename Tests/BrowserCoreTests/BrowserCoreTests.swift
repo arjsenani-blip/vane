@@ -193,7 +193,7 @@ import Testing
         let battery = HibernationPolicy.balanced.onBattery()
         #expect(HibernationPolicy.balanced.tabsToSleep([t15], foreground: [], pressure: .normal, now: now).isEmpty)
         #expect(battery.tabsToSleep([t15, t5], foreground: [], pressure: .normal, now: now) == [t15.id])
-        let six = (0..<6).map { tab(Double($0)) }
+        let six = (6..<12).map { tab(Double($0)) }
         #expect(battery.tabsToSleep(six, foreground: [], pressure: .normal, now: now).count == 2)
         // A shorter user setting is kept, never lengthened.
         var short = HibernationPolicy.balanced; short.idleTimeout = 2 * 60
@@ -203,10 +203,24 @@ import Testing
     @Test func capsLiveBackgroundTabs() {
         var policy = HibernationPolicy.balanced
         policy.maxLiveBackgroundTabs = 3
-        let tabs = (0..<6).map { tab(Double($0)) }   // all fresh, none past timeout
+        let tabs = (6..<12).map { tab(Double($0)) }   // past the cap grace, none past timeout
         let out = policy.tabsToSleep(tabs, foreground: [], pressure: .normal, now: now)
         #expect(out.count == 3)
         #expect(Set(out) == Set(tabs.suffix(3).map(\.id)))  // the oldest three
+    }
+
+    @Test func capSparesTabsUsedInTheLastFewMinutes() {
+        var policy = HibernationPolicy.balanced
+        policy.maxLiveBackgroundTabs = 1
+        let recent = tab(1), recent2 = tab(2), old = tab(8)
+        #expect(policy.tabsToSleep([recent, recent2, old], foreground: [], pressure: .normal, now: now) == [old.id])
+    }
+
+    @Test func pausedMediaAndSessionStateSleepOnlyUnderPressure() {
+        let paused = tab(90, activity: .pausedMedia), session = tab(90, activity: .sessionState)
+        #expect(HibernationPolicy.balanced.tabsToSleep([paused, session], foreground: [], pressure: .normal, now: now).isEmpty)
+        #expect(Set(HibernationPolicy.balanced.tabsToSleep([paused, session], foreground: [], pressure: .warning, now: now)) == [paused.id, session.id])
+        #expect(HibernationPolicy.balanced.tabsToSleep([tab(90, activity: [.pausedMedia, .unsavedForm])], foreground: [], pressure: .warning, now: now).isEmpty)
     }
 }
 

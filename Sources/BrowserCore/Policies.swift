@@ -16,6 +16,9 @@ public struct HibernationPolicy: Sendable, Equatable {
     public var maxLiveBackgroundTabs: Int
     /// Hosts the user has excluded.
     public var neverSleepHosts: Set<String>
+    /// The live-tab cap never takes a tab used more recently than this: switching away
+    /// and back (a quiz, a sign-in) must not reload the page and drop its session.
+    public static let capGrace: TimeInterval = 5 * 60
 
     public static let balanced = HibernationPolicy(idleTimeout: 30 * 60, pressuredTimeout: 5 * 60, maxLiveBackgroundTabs: 12, neverSleepHosts: [])
 
@@ -48,7 +51,8 @@ public struct HibernationPolicy: Sendable, Equatable {
         let candidates = tabs
             .filter { !$0.isSleeping && !foreground.contains($0.id) }
             .filter { tab in
-                if !tab.activity.isEmpty { return false }
+                if !tab.activity.subtracting(.soft).isEmpty { return false }
+                if !tab.activity.isEmpty && pressure == .normal { return false }
                 if let host = tab.url?.host(), neverSleepHosts.contains(host) { return false }
                 // Loose pinned and favorite tabs stay live unless memory is critical.
                 if tab.tier != .today && !grouped.contains(tab.id) && pressure < .critical { return false }
@@ -65,7 +69,7 @@ public struct HibernationPolicy: Sendable, Equatable {
         let live = tabs.filter { !$0.isSleeping && !foreground.contains($0.id) }.count - result.count
         if live > maxLiveBackgroundTabs {
             let chosen = Set(result)
-            let extra = candidates.filter { !chosen.contains($0.id) }.prefix(live - maxLiveBackgroundTabs)
+            let extra = candidates.filter { !chosen.contains($0.id) && now.timeIntervalSince($0.lastActive) >= Self.capGrace }.prefix(live - maxLiveBackgroundTabs)
             result += extra.map(\.id)
         }
         return result
@@ -77,7 +81,7 @@ public enum ArchivePolicy {
     public static func tabsToArchive(in space: Space, tabs: [TabID: TabRecord], now: Date) -> [TabID] {
         space.today.filter { id in
             guard id != space.selected, let tab = tabs[id] else { return false }
-            guard tab.activity.isEmpty else { return false }
+            guard tab.activity.subtracting(.soft).isEmpty else { return false }
             return now.timeIntervalSince(tab.lastActive) >= space.archiveAfter
         }
     }

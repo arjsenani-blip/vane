@@ -271,7 +271,8 @@ public final class WebTab: NSObject {
     public func refreshMediaState() async {
         guard let view = webView else { return }
         let state = await view.requestMediaPlaybackState()
-        if state == .playing { activity.insert(.playingMedia) } else { activity.remove(.playingMedia) }
+        // The page script also reports playback; WebKit can miss players it doesn't count (DRM, Web Audio).
+        if state == .playing || mediaState == .playing { activity.insert(.playingMedia) } else { activity.remove(.playingMedia) }
     }
 
     func setFormDirty(_ dirty: Bool) {
@@ -374,6 +375,7 @@ extension WebTab: WKNavigationDelegate {
         if errorPagePending { errorPagePending = false; return }   // no cosmetics, no history entry
         failedURL = nil
         setFormDirty(false)   // a new page has no typing yet
+        activity.remove(.sessionState)   // re-reported when the new page leaves the screen
         committedSinceWake = committedSinceWake ?? Date()
         if let host = webView.url?.host() {
             injectCosmetics(host: host)
@@ -522,6 +524,7 @@ extension WebTab {
         if body["type"] as? String == "media" {
             let state = body["state"] as? String
             if state == "playing" { activity.insert(.playingMedia) } else { activity.remove(.playingMedia) }
+            if state == "paused" { activity.insert(.pausedMedia) } else { activity.remove(.pausedMedia) }
             mediaState = state == "playing" ? .playing : state == "paused" ? .paused : .none
             hasVideo = (body["kind"] as? String) == "video"
             if let t = body["title"] as? String, !t.isEmpty { mediaTitle = t }
@@ -534,6 +537,7 @@ extension WebTab {
             delegate?.webTabDidChange(self)
             return
         }
+        if body["type"] as? String == "session" { activity.insert(.sessionState) }
         if body["type"] as? String == "formDirty" { setFormDirty(body["dirty"] as? Bool ?? false) }
         delegate?.webTab(self, autofillMessage: body)
     }
