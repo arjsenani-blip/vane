@@ -40,7 +40,20 @@ enum Farbling {
           const seed = \(seed) ^ [...location.hostname.split('.').slice(-2).join('.')].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
           let s = seed >>> 0;
           const rand = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
-          const define = (obj, prop, value) => { try { Object.defineProperty(obj, prop, { get: () => value, configurable: true }); } catch (_) {} };
+          // Anti-bot checks (bank sign-ins, Cloudflare, ticket sites) call toString() on built-ins
+          // and block the visit when one isn't "[native code]": every replacement reports its original.
+          const natives = new WeakMap();
+          const fnToString = Function.prototype.toString;
+          const asNative = (fn, orig) => { natives.set(fn, orig); return fn; };
+          Function.prototype.toString = asNative(function toString() { return fnToString.call(natives.get(this) || this); }, fnToString);
+          const define = (obj, prop, value) => {
+            try {
+              const d = Object.getOwnPropertyDescriptor(obj, prop);
+              const get = asNative({ get [prop]() { return value; } }.__lookupGetter__(prop), d && d.get);
+              if (!d || !d.get) natives.delete(get);
+              Object.defineProperty(obj, prop, { get, configurable: true, enumerable: d ? d.enumerable : true });
+            } catch (_) {}
+          };
 
           // Normalize high-entropy hardware hints to common values.
           define(Navigator.prototype, 'hardwareConcurrency', 8);
@@ -83,7 +96,10 @@ enum Farbling {
           };
           CanvasRenderingContext2D.prototype.getImageData = function (x, y, w, h) {
             const img = origGetImageData.call(this, x, y, w, h);
-            if (small(img.width, img.height)) farble(img.data);
+            // Fingerprinters read the whole canvas. Partial reads are hit-testing (Konva, maps,
+            // games, colour pickers) that compare exact colours, so they stay exact.
+            const c = this.canvas;
+            if (small(img.width, img.height) && img.width === c.width && img.height === c.height) farble(img.data);
             return img;
           };
           HTMLCanvasElement.prototype.toDataURL = function (...a) {
@@ -96,6 +112,10 @@ enum Farbling {
             try { copy = noisyCopy(this); } catch (_) {}
             return origToBlob.apply(copy || this, a);
           };
+          natives.set(HTMLCanvasElement.prototype.getContext, origGetContext);
+          natives.set(CanvasRenderingContext2D.prototype.getImageData, origGetImageData);
+          natives.set(HTMLCanvasElement.prototype.toDataURL, origToDataURL);
+          natives.set(HTMLCanvasElement.prototype.toBlob, origToBlob);
 
           // WebGL: report a generic renderer.
           for (const Ctx of [self.WebGLRenderingContext, self.WebGL2RenderingContext]) {
@@ -106,6 +126,7 @@ enum Farbling {
               if (p === 0x9246) return 'Apple GPU';       // UNMASKED_RENDERER_WEBGL
               return orig.call(this, p);
             };
+            natives.set(Ctx.prototype.getParameter, orig);
           }
 
           // Audio: tiny seeded offset on analysis read-outs.
@@ -123,6 +144,7 @@ enum Farbling {
               for (let i = 0; i < data.length; i += 997) data[i] += (rand() - 0.5) * 1e-7;
               return data;
             };
+            natives.set(AudioBuffer.prototype.getChannelData, orig);
           }
         })();
         """
