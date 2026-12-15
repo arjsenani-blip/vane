@@ -312,8 +312,17 @@ public struct ReaderArticle: Sendable {
 // MARK: - Navigation
 
 extension WebTab: WKNavigationDelegate {
+    /// Schemes WebKit loads itself; anything else belongs to another app.
+    static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript", "webkit-extension", "safari-web-extension"]
+
     public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let modifiers = action.modifierFlags
+        // App links (claude://, zoommtg://, mailto:, …): WebKit can't load them, so hand them to macOS,
+        // but only right after a click or keypress, so a page can't launch apps on its own.
+        if let url = action.request.url, let scheme = url.scheme?.lowercased(), !Self.webSchemes.contains(scheme) {
+            if action.navigationType == .linkActivated || UserInput.isRecent(10) { NSWorkspace.shared.open(url) }
+            return (.cancel, preferences)
+        }
         // ⌘-click or middle-click: open in a new tab (background unless ⇧).
         if action.navigationType == .linkActivated, modifiers.contains(.command) || action.buttonNumber == 2 {
             _ = delegate?.webTab(self, openInNewTab: action.request, background: !modifiers.contains(.shift), configuration: nil)
