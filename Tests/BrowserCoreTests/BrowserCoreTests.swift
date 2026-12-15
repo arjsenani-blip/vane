@@ -155,7 +155,7 @@ import Testing
     }
 
     @Test func sleepsIdleTodayTabs() {
-        let idle = tab(45), fresh = tab(5)
+        let idle = tab(150), fresh = tab(45)
         let out = HibernationPolicy.balanced.tabsToSleep([idle, fresh], foreground: [], pressure: .normal, now: now)
         #expect(out == [idle.id])
     }
@@ -188,16 +188,11 @@ import Testing
         #expect(critical.first == t10.id) // least recently used first
     }
 
-    @Test func batteryPolicySleepsSoonerAndKeepsFewerLive() {
-        let t15 = tab(15), t5 = tab(5)
-        let battery = HibernationPolicy.balanced.onBattery()
-        #expect(HibernationPolicy.balanced.tabsToSleep([t15], foreground: [], pressure: .normal, now: now).isEmpty)
-        #expect(battery.tabsToSleep([t15, t5], foreground: [], pressure: .normal, now: now) == [t15.id])
-        let six = (6..<12).map { tab(Double($0)) }
-        #expect(battery.tabsToSleep(six, foreground: [], pressure: .normal, now: now).count == 2)
-        // A shorter user setting is kept, never lengthened.
-        var short = HibernationPolicy.balanced; short.idleTimeout = 2 * 60
-        #expect(short.onBattery().idleTimeout == 2 * 60)
+    @Test func sleepsLateAndKeepsAtLeastTwelveLive() {
+        #expect(HibernationPolicy.balanced.idleTimeout == 2 * 60 * 60)
+        #expect(HibernationPolicy.balanced.maxLiveBackgroundTabs >= 12)
+        let hour = tab(60)
+        #expect(HibernationPolicy.balanced.tabsToSleep([hour], foreground: [], pressure: .normal, now: now).isEmpty)
     }
 
     @Test func capsLiveBackgroundTabs() {

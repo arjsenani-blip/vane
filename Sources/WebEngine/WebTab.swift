@@ -267,12 +267,13 @@ public final class WebTab: NSObject {
         }
     }
 
-    /// Asks WebKit whether media is playing; called before hibernation decisions.
-    public func refreshMediaState() async {
+    /// Whether the tab is making sound, read from WebKit's UI-process state: unlike
+    /// `requestMediaPlaybackState`, it doesn't wake a suspended page every pass.
+    /// Catches players the page script can't see (DRM, Web Audio).
+    public func refreshMediaState() {
         guard let view = webView else { return }
-        let state = await view.requestMediaPlaybackState()
-        // The page script also reports playback; WebKit can miss players it doesn't count (DRM, Web Audio).
-        if state == .playing || mediaState == .playing { activity.insert(.playingMedia) } else { activity.remove(.playingMedia) }
+        let audible = view.responds(to: NSSelectorFromString("_isPlayingAudio")) && (view.value(forKey: "_isPlayingAudio") as? Bool ?? false)
+        if audible || mediaState == .playing { activity.insert(.playingMedia) } else { activity.remove(.playingMedia) }
     }
 
     func setFormDirty(_ dirty: Bool) {

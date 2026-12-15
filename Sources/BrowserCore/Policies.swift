@@ -20,19 +20,13 @@ public struct HibernationPolicy: Sendable, Equatable {
     /// and back (a quiz, a sign-in) must not reload the page and drop its session.
     public static let capGrace: TimeInterval = 5 * 60
 
-    public static let balanced = HibernationPolicy(idleTimeout: 30 * 60, pressuredTimeout: 5 * 60, maxLiveBackgroundTabs: 12, neverSleepHosts: [])
-
-    /// A tighter copy for running on battery or in Low Power Mode: background
-    /// tabs sleep after at most 10 minutes (3 under pressure) and at most 4
-    /// stay live. Every live tab is a WebContent process that keeps waking the
-    /// CPU for timers, sockets and animations even when it's off screen.
-    public func onBattery() -> HibernationPolicy {
-        var p = self
-        p.idleTimeout = min(idleTimeout, 10 * 60)
-        p.pressuredTimeout = min(pressuredTimeout, 3 * 60)
-        p.maxLiveBackgroundTabs = min(maxLiveBackgroundTabs, 4)
-        return p
-    }
+    /// Hidden tabs are already suspended by WebKit (no CPU, no battery), so a live
+    /// tab only costs memory: sleep late, keep more live on bigger Macs, and let memory
+    /// pressure do the rest.
+    public static let balanced = HibernationPolicy(
+        idleTimeout: 2 * 60 * 60, pressuredTimeout: 10 * 60,
+        maxLiveBackgroundTabs: max(12, Int(ProcessInfo.processInfo.physicalMemory >> 30)),
+        neverSleepHosts: [])
 
     public init(idleTimeout: TimeInterval, pressuredTimeout: TimeInterval, maxLiveBackgroundTabs: Int, neverSleepHosts: Set<String>) {
         self.idleTimeout = idleTimeout
