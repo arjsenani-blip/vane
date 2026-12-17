@@ -244,6 +244,8 @@
 ! ---------- Exceptions to avoid breakage ----------
 @@||google-analytics.com/analytics.js$domain=support.google.com
 @@||googletagmanager.com/gtm.js$domain=tagmanager.google.com
+! NotebookLM renders nothing under EasyList's generic hides and Google telemetry blocks; leave it as Safari sees it.
+@@||notebooklm.google.com^$document
 ! ---------- Cosmetic: generic ad containers ----------
 ##.adsbygoogle
 ##ins.adsbygoogle

@@ -263,5 +263,7 @@ import Testing
         }
         #expect(blocks.contains { filterMatches($0, "https://securepubads.g.doubleclick.net/tag/js/gpt.js") })
         #expect(blocks.contains { filterMatches($0, "https://www.google-analytics.com/analytics.js") })
+        // NotebookLM is left unfiltered.
+        #expect(rules.contains { actionType($0) == "ignore-previous-rules" && (trigger($0)["if-domain"] as? [String]) == ["*notebooklm.google.com"] })
     }
 }
