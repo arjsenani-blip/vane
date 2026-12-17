@@ -33,7 +33,7 @@ enum Farbling {
           'use strict';
           // Sites the user switched protection off for (matched on the top page's host).
           // Google's sandboxed renderers (NotebookLM apps, Translate) hand their content over in a timed handshake; stay out.
-          if (location.hostname.endsWith('.usercontent.goog') || location.hostname === 'notebooklm.google.com') return;
+          if (location.hostname.endsWith('.usercontent.goog') || /^notebook(lm)?\\.google\\.com$/.test(location.hostname)) return;
           const top = (location.ancestorOrigins && location.ancestorOrigins.length) ? location.ancestorOrigins[location.ancestorOrigins.length - 1] : location.origin;
           const topHost = (() => { try { return new URL(top).hostname; } catch (_) { return location.hostname; } })();
           if (\(exemptJSON).some(h => topHost === h || topHost.endsWith('.' + h))) return;
