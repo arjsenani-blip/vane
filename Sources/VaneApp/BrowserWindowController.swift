@@ -113,6 +113,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var cardTopToContainer: NSLayoutConstraint!
     private var cardTopToBar: NSLayoutConstraint!
     private var addressPill: NSView!
+    private var addressPillLeading: NSLayoutConstraint!
+    private var contentItem: NSSplitViewItem!
+    /// The sidebar docked on the window's right instead of the left.
+    var sidebarOnRight: Bool {
+        get { UserDefaults.standard.bool(forKey: "sidebarOnRight") }
+        set { UserDefaults.standard.set(newValue, forKey: "sidebarOnRight"); applySidebarSide() }
+    }
     /// The address, centred in a slim strip above the page (sidebar layout only).
     /// Vertical sidebar (default) or tabs on top.
     var tabsOnTop: Bool {
@@ -191,19 +198,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         addressPill = sidebar.detachAddressPill()
         addressPill.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(addressPill)
+        addressPillLeading = addressPill.leadingAnchor.constraint(equalTo: panes.leadingAnchor)
         NSLayoutConstraint.activate([
-            addressPill.leadingAnchor.constraint(equalTo: panes.leadingAnchor),
+            addressPillLeading,
             addressPill.trailingAnchor.constraint(equalTo: panes.trailingAnchor),
             addressPill.topAnchor.constraint(equalTo: container.topAnchor, constant: (Tokens.Size.addressStrip - Tokens.Size.addressPill) / 2 - 1),
             addressPill.heightAnchor.constraint(equalToConstant: Tokens.Size.addressPill),
         ])
         contentVC.view = container
         let contentItem = NSSplitViewItem(viewController: contentVC)
+        self.contentItem = contentItem
         contentItem.minimumThickness = 400
 
-        split.addSplitViewItem(sideItem)
-        split.addSplitViewItem(contentItem)
-        split.splitView.autosaveName = "VaneSplit2"   // new name: widths saved under the old cap were stuck at the maximum
+        let onRight = sidebarOnRight
+        for item in onRight ? [contentItem, sideItem] : [sideItem, contentItem] { split.addSplitViewItem(item) }
+        split.splitView.autosaveName = Self.splitName(onRight)
         // A plain root view holds the split view, so overlays (palette,
         // banners, toasts) added to contentView sit above it instead of
         // becoming split panes.
@@ -239,9 +248,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         lastScreenFrame = screen
         UserDefaults.standard.set(NSStringFromRect(screen), forKey: Self.screenKey)
-        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames VaneSplit2") == nil {
-            split.splitView.setPosition(WindowSizing.sidebarWidth(forWindowWidth: window.frame.width, min: Tokens.Size.sidebarMin, max: Tokens.Size.sidebarDefault + 48), ofDividerAt: 0)
-        }
+        setDefaultSidebarWidthIfUnsaved()
+        sidebar.onRight = onRight
+        peekSidebar.onRight = onRight
+        addressPillLeading.constant = onRight ? 72 : 0
 
         split.splitView.dividerStyle = .thin
         applyTheme(animated: false)
@@ -254,6 +264,37 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         applyTabLayout(animated: false)
         refreshExtensionButtons()
         refresh()
+    }
+
+    // "VaneSplit2": widths saved under the old cap were stuck at the maximum. Each side keeps its own,
+    // since the split view saves frames by position.
+    private static func splitName(_ onRight: Bool) -> String { onRight ? "VaneSplitRight" : "VaneSplit2" }
+
+    private func setDefaultSidebarWidthIfUnsaved() {
+        guard let window, UserDefaults.standard.object(forKey: "NSSplitView Subview Frames \(Self.splitName(sidebarOnRight))") == nil else { return }
+        let w = WindowSizing.sidebarWidth(forWindowWidth: window.frame.width, min: Tokens.Size.sidebarMin, max: Tokens.Size.sidebarDefault + 48)
+        split.splitView.setPosition(sidebarOnRight ? split.splitView.bounds.width - w - split.splitView.dividerThickness : w, ofDividerAt: 0)
+    }
+
+    /// Moves the sidebar to the other side of the window (Settings → Search & Tabs).
+    private func applySidebarSide() {
+        let onRight = sidebarOnRight
+        guard (split.splitViewItems.first === sideItem) == onRight else { return }
+        let width = sideItem.isCollapsed ? nil : sidebar.view.frame.width
+        peek.hide(animated: false)
+        split.splitView.autosaveName = nil
+        split.removeSplitViewItem(sideItem)
+        split.removeSplitViewItem(contentItem)
+        for item in onRight ? [contentItem!, sideItem!] : [sideItem!, contentItem!] { split.addSplitViewItem(item) }
+        split.view.layoutSubtreeIfNeeded()
+        if let width {
+            split.splitView.setPosition(onRight ? split.splitView.bounds.width - width - split.splitView.dividerThickness : width, ofDividerAt: 0)
+        }
+        split.splitView.autosaveName = Self.splitName(onRight)
+        sidebar.onRight = onRight
+        peekSidebar.onRight = onRight
+        addressPillLeading.constant = onRight ? 72 : 0
+        peek.setEnabled(sidebarHidden)
     }
 
     private func applyTabLayout(animated: Bool) {

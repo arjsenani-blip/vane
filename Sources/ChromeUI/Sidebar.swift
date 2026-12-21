@@ -198,6 +198,15 @@ public final class SidebarViewController: NSViewController {
         didSet { sidebarButton.toolTip = isPeek ? "Keep Sidebar Open (⌘S)" : "Hide Sidebar (⌘S)" }
     }
     private let urlPill = URLPill()
+    private var sidebarButtonLeading: NSLayoutConstraint!
+    /// Docked on the window's right: no traffic lights to clear at the top left.
+    public var onRight = false {
+        didSet {
+            loadViewIfNeeded()
+            sidebarButtonLeading.constant = onRight ? Tokens.Space.sidebarPadding : 82
+            sidebarButton.image = NSImage(systemSymbolName: onRight ? "sidebar.right" : "sidebar.left", accessibilityDescription: "Hide Sidebar")
+        }
+    }
     /// Anchor for popovers that belong to the address (site settings).
     public var addressPill: NSView { urlPill }
     private var pagerTopToPill: NSLayoutConstraint!
@@ -314,11 +323,12 @@ public final class SidebarViewController: NSViewController {
         pagerTopToPill = pager.topAnchor.constraint(equalTo: urlPill.bottomAnchor, constant: Tokens.Space.sectionGap)
         pagerTopToNav = pager.topAnchor.constraint(equalTo: host.topAnchor, constant: 44)
         let column = Tokens.Size.spaceRail
+        sidebarButtonLeading = sidebarButton.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82)
         NSLayoutConstraint.activate([
             nav.topAnchor.constraint(equalTo: host.topAnchor, constant: 11),
             nav.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad - 4),
             // Right after the traffic lights (they end near x = 74), on their centre line.
-            sidebarButton.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82),
+            sidebarButtonLeading,
             sidebarButton.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
             // Narrow sidebars: the nav buttons never slide under the sidebar toggle (sets the real minimum width).
             nav.leadingAnchor.constraint(greaterThanOrEqualTo: sidebarButton.trailingAnchor, constant: 6),

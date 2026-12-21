@@ -1,7 +1,7 @@
 import AppKit
 import ChromeUI
 
-/// While the sidebar is hidden: a thin strip at the window's left edge. Resting the pointer on it
+/// While the sidebar is hidden: a thin strip at the window's edge on the sidebar's side. Resting the pointer on it
 /// for a moment slides the sidebar in over the page as a floating panel (traffic lights back);
 /// it slides away shortly after the pointer leaves. The panel's sidebar button docks it again.
 @MainActor
@@ -14,6 +14,10 @@ final class SidebarPeek {
     private var hideWork: DispatchWorkItem?
     private(set) var isShown = false
     private var installed = false
+    private var leftEdge: [NSLayoutConstraint] = []
+    private var rightEdge: [NSLayoutConstraint] = []
+    /// Where the panel rests off screen: past the edge it slides in from.
+    private var offset: CGFloat { (Tokens.Size.sidebarDefault + 30) * (controller.sidebarOnRight ? 1 : -1) }
 
     init(controller: BrowserWindowController) {
         self.controller = controller
@@ -29,7 +33,6 @@ final class SidebarPeek {
         edge.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(edge)
         NSLayoutConstraint.activate([
-            edge.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             edge.topAnchor.constraint(equalTo: root.topAnchor),
             edge.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             edge.widthAnchor.constraint(equalToConstant: 6),
@@ -63,17 +66,25 @@ final class SidebarPeek {
         NSLayoutConstraint.activate([
             panel.leadingAnchor.constraint(equalTo: shadowHost.leadingAnchor), panel.trailingAnchor.constraint(equalTo: shadowHost.trailingAnchor),
             panel.topAnchor.constraint(equalTo: shadowHost.topAnchor), panel.bottomAnchor.constraint(equalTo: shadowHost.bottomAnchor),
-            shadowHost.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 6),
             shadowHost.topAnchor.constraint(equalTo: root.topAnchor, constant: 6),
             shadowHost.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -6),
             shadowHost.widthAnchor.constraint(equalToConstant: Tokens.Size.sidebarDefault),
         ])
+        leftEdge = [edge.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                    shadowHost.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 6)]
+        rightEdge = [edge.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                     shadowHost.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -6)]
     }
 
     private var host: NSView? { panel.superview }
 
     func setEnabled(_ enabled: Bool) {
-        if enabled { install() }
+        if enabled {
+            install()
+            let right = controller.sidebarOnRight
+            NSLayoutConstraint.deactivate(right ? leftEdge : rightEdge)
+            NSLayoutConstraint.activate(right ? rightEdge : leftEdge)
+        }
         edge.isHidden = !enabled
         if !enabled { hide(animated: false) }
     }
@@ -101,7 +112,6 @@ final class SidebarPeek {
         controller.setTrafficLightsHidden(false)
         host.isHidden = false
         host.superview?.addSubview(host, positioned: .above, relativeTo: nil)   // stay above toasts and the palette scrim
-        let offset = -(Tokens.Size.sidebarDefault + 30)
         host.layer?.transform = CATransform3DMakeTranslation(offset, 0, 0)
         guard !Tokens.Motion.reduceMotion else { host.layer?.transform = CATransform3DIdentity; return }
         let slide = CASpringAnimation(keyPath: "transform.translation.x")
@@ -118,7 +128,6 @@ final class SidebarPeek {
         guard let host, isShown else { return }
         isShown = false
         if controller.sidebarHidden { controller.setTrafficLightsHidden(true) }
-        let offset = -(Tokens.Size.sidebarDefault + 30)
         guard animated, !Tokens.Motion.reduceMotion else { host.isHidden = true; return }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self, weak host] in
