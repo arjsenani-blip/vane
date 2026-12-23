@@ -206,11 +206,13 @@ public final class WebTab: NSObject {
         return ReaderArticle(title: dict["title"] as? String ?? title, byline: dict["byline"] as? String ?? "", site: dict["site"] as? String ?? "", html: content, url: url)
     }
 
-    public func fillCredentials(username: String, password: String) {
-        guard let view = webView,
-              let u = try? JSONEncoder().encode(username), let p = try? JSONEncoder().encode(password),
-              let us = String(data: u, encoding: .utf8), let ps = String(data: p, encoding: .utf8) else { return }
-        view.evaluateJavaScript("window.__vaneFill && window.__vaneFill(\(us), \(ps));", in: nil, in: Worlds.autofill)
+    /// Fills the login form, only if the page is still on `host`: it can navigate while Touch ID is up.
+    /// Returns whether anything was filled.
+    public func fillCredentials(username: String, password: String, onlyOn host: String) async -> Bool {
+        let result = try? await webView?.callAsyncJavaScript(
+            "return location.hostname === host && !!window.__vaneFill && window.__vaneFill(username, password);",
+            arguments: ["host": host, "username": username, "password": password], in: nil, contentWorld: Worlds.autofill)
+        return result as? Bool ?? false
     }
 
     /// Puts a generated password into the page's sign-up form (password and confirm fields).

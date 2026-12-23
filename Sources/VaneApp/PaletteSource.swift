@@ -50,6 +50,7 @@ final class PaletteSource: PaletteDataSource {
         PaletteCommand(id: "blocking", title: "Toggle Content Blocking", aliases: ["ads", "adblock", "trackers", "shield"], icon: "shield"),
         PaletteCommand(id: "clearData", title: "Clear This Space's Website Data", aliases: ["cookies", "sign out"], icon: "trash"),
         PaletteCommand(id: "clearHistory", title: "Clear History", aliases: ["forget"], icon: "clock.arrow.circlepath"),
+        PaletteCommand(id: "fillPassword", title: "Fill Password", aliases: ["login", "sign in", "vane pass", "touch id", "autofill"], shortcut: "⌘\\", icon: "key.fill"),
         PaletteCommand(id: "importPasswords", title: "Import Passwords", aliases: ["csv", "keychain", "passwords app"], icon: "key"),
         PaletteCommand(id: "updateFilters", title: "Update Filter Lists", aliases: ["easylist"], icon: "arrow.down.circle"),
         PaletteCommand(id: "addExtension", title: "Add Extension from Chrome Web Store…", aliases: ["extension", "chrome web store", "addon", "plugin"], icon: "puzzlepiece.extension"),
@@ -217,6 +218,7 @@ final class PaletteSource: PaletteDataSource {
             case "blocking": d?.toggleBlocking()
             case "clearData": d?.clearSpaceData()
             case "clearHistory": d?.clearHistory()
+            case "fillPassword": d?.fillPassword()
             case "importPasswords": d?.importPasswords()
             case "updateFilters": d?.updateFilters()
             case "settings": d?.showSettings()

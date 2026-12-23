@@ -115,6 +115,21 @@ enum DebugSnapshot {
                 services.store.move(p, to: .pinned)
                 c.refresh()
             }
+            // Two made-up logins in the Dev vault, and a sign-in page for them that never touches the network.
+            if args.contains("--demo-login"), Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true, let c = services.frontController,
+               let view = services.store.selectedTab.flatMap({ c.runtime.tab($0.id)?.webView }) {
+                Task {
+                    do {
+                        for user in ["ana@example.com", "ben@example.com"] {
+                            try await services.credentials.confirmSave(host: "login.example.com", username: user, password: "demo-\(user)")
+                        }
+                        print("VAULT holds \(try await services.passwords.allCredentials().map(\.username))")
+                    } catch { print("VAULT error \(error)") }
+                    fflush(stdout)
+                    view.loadHTMLString("<title>Sign in</title><body style='font:16px system-ui;padding:80px'><h1>Sign in</h1><form onsubmit='return false'><input type=email name=email autocomplete=username><br><br><input type=password autocomplete=current-password><br><br><button>Sign in</button></form>",
+                                        baseURL: URL(string: "https://login.example.com/"))
+                }
+            }
             if args.contains("--demo-trail"), let c = services.frontController {
                 // Links opened from the current tab, the way a ⌘-click does it.
                 if let from = services.store.selectedTab.flatMap({ services.runtime.tab($0.id) }) {

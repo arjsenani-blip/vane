@@ -113,6 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: Edit / View
     @objc func copyURL() { front?.copyURL() }
+    @objc func fillPassword() {
+        guard let c = front, let id = c.store.selectedTab?.id, let tab = c.runtime.tab(id) else { return }
+        services.fillPassword(in: tab)
+    }
     @objc func find() { front?.showFind() }
     @objc func findNext() { front?.findAgain(backwards: false) }
     @objc func findPrevious() { front?.findAgain(backwards: true) }

@@ -44,14 +44,14 @@ public protocol CredentialsCoordinating: Sendable {
 /// Default implementation backed by `PasswordStore`.
 public actor CredentialsCoordinator: CredentialsCoordinating {
     public let store: PasswordStore
-    /// Registrable domains the user chose "Never" for. In-memory; the app layer may persist
-    /// via `neverSaveDomains` / `setNeverSaveDomains(_:)`.
+    /// Registrable domains the user chose "Never" for. The app layer persists them.
     public private(set) var neverSaveDomains: Set<String> = []
     /// Max suggestions returned to the page UI.
     public var maxSuggestions = 8
 
-    public init(store: PasswordStore) {
+    public init(store: PasswordStore, neverSaveDomains: Set<String> = []) {
         self.store = store
+        self.neverSaveDomains = neverSaveDomains
     }
 
     public func setNeverSaveDomains(_ domains: Set<String>) {

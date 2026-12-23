@@ -13,7 +13,7 @@ import os
 /// Passwords and usernames are never logged.
 public actor PasswordStore {
     private let backend: any CredentialBackend
-    public let gate: UserPresenceGate
+    public nonisolated let gate: UserPresenceGate
     private static let logger = Logger(subsystem: "app.aegis.browser", category: "Credentials")
 
     /// Vane Pass: a KeePass (KDBX 4) file at `vaultURL`, opened with a random key kept in the

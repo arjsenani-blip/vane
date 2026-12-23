@@ -12,13 +12,25 @@ enum CredentialBanner {
     static let insecureNote = " This page isn\u{2019}t secure: it\u{2019}s sent unencrypted."
 
     static func offerFill(suggestion: CredentialSuggestion, count: Int, insecure: Bool = false, in window: NSWindow?, fill: @escaping () -> Void) {
-        let more = count > 1 ? " (+\(count - 1) more)" : ""
+        let c = suggestion.credential
+        let text = count > 1 ? "Fill one of \(count) saved logins for \(c.host)?" : "Fill password for \(c.username.isEmpty ? c.host : c.username)?"
         show(in: window, symbol: insecure ? "exclamationmark.triangle.fill" : "key.fill",
-             text: "Fill password for \(suggestion.credential.username)\(more)?" + (insecure ? insecureNote : ""),
-             primary: insecure ? "Fill Anyway" : "Fill", secondary: "Not Now", timeout: insecure ? 20 : 12, primaryAction: fill)
+             text: text + (insecure ? insecureNote : ""),
+             primary: count > 1 ? "Choose…" : insecure ? "Fill Anyway" : "Fill", secondary: "Not Now", timeout: insecure ? 20 : 12, primaryAction: fill)
     }
 
     static func offerSave(_ decision: SubmitDecision, insecure: Bool = false, in window: NSWindow?, credentials: CredentialsCoordinator, password: String) {
+        func store(_ done: String, _ work: @escaping @Sendable () async throws -> Void) {
+            Task {
+                do { try await work(); Toast.show(done, in: window) } catch {
+                    let alert = NSAlert()
+                    alert.messageText = "The password wasn\u{2019}t saved"
+                    alert.informativeText = "Vane Pass couldn\u{2019}t write to its vault: \(error)"
+                    if let window { alert.beginSheetModal(for: window, completionHandler: nil) } else { alert.runModal() }
+                }
+            }
+        }
+        func who(_ username: String, _ host: String) -> String { username.isEmpty ? host : "\(username) on \(host)" }
         let note = insecure ? insecureNote : ""
         let symbol = insecure ? "exclamationmark.triangle.fill" : "key"
         switch decision {
@@ -26,15 +38,21 @@ enum CredentialBanner {
             return
         case .offerSave(let host, let username):
             show(in: window, symbol: symbol,
-                 text: "Save password for \(username) on \(host)?" + note,
+                 text: "Save password for \(who(username, host))?" + note,
                  primary: "Save", secondary: "Never for This Site", timeout: 20,
-                 primaryAction: { Task { try? await credentials.confirmSave(host: host, username: username, password: password) } },
-                 secondaryAction: { Task { await credentials.neverSave(host: host) } })
+                 primaryAction: { store("Password saved") { try await credentials.confirmSave(host: host, username: username, password: password) } },
+                 secondaryAction: {
+                     Task {
+                         await credentials.neverSave(host: host)
+                         let domains = await Array(credentials.neverSaveDomains)
+                         UserDefaults.standard.set(domains, forKey: AppServices.neverSaveKey)
+                     }
+                 })
         case .offerUpdate(let id, let host, let username):
             show(in: window, symbol: symbol,
-                 text: "Update saved password for \(username) on \(host)?" + note,
+                 text: "Update saved password for \(who(username, host))?" + note,
                  primary: "Update", secondary: "Not Now", timeout: 20,
-                 primaryAction: { Task { try? await credentials.confirmUpdate(credentialID: id, password: password) } })
+                 primaryAction: { store("Password updated") { try await credentials.confirmUpdate(credentialID: id, password: password) } })
         }
     }
 

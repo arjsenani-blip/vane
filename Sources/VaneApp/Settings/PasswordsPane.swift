@@ -12,6 +12,7 @@ struct PasswordsPane: View {
     @State private var legacyCount = 0
     @State private var moveResult: String?
     @State private var keyCopied = false
+    @State private var neverSave: [String] = []
 
     private var filtered: [Credential] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -55,8 +56,7 @@ struct PasswordsPane: View {
                 Button {
                     Task {
                         guard let key = try? await model.services.passwords.vaultPassword() else { return }
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(key, forType: .string)
+                        SecretClipboard.copy(key)
                         keyCopied = true
                     }
                 } label: { Label(keyCopied ? "Copied" : "Copy Vault Password", systemImage: "key.viewfinder") }
@@ -78,7 +78,7 @@ struct PasswordsPane: View {
             .controlSize(.regular)
         }
 
-        SettingsCard(title: "Saved", help: nil) {
+        SettingsCard(title: "Saved", help: "Showing or copying a password asks for Touch ID. A copied password leaves the clipboard after a minute.") {
             searchField
         } content: {
             if let loadError {
@@ -98,7 +98,28 @@ struct PasswordsPane: View {
                 VStack(spacing: 0) {
                     ForEach(Array(filtered.enumerated()), id: \.element.id) { i, c in
                         if i > 0 { Divider().padding(.leading, 40) }
-                        CredentialRow(credential: c) { confirmDelete = c }
+                        CredentialRow(credential: c, store: model.services.passwords) { confirmDelete = c }
+                    }
+                }
+            }
+        }
+
+        if !neverSave.isEmpty {
+            SettingsCard(title: "Never Saved", help: "Vane doesn’t offer to save passwords on these sites.") {
+                VStack(spacing: 0) {
+                    ForEach(neverSave, id: \.self) { host in
+                        HStack {
+                            Text(host).font(.system(size: 13)).lineLimit(1)
+                            Spacer()
+                            Button("Ask Again") {
+                                neverSave.removeAll { $0 == host }
+                                UserDefaults.standard.set(neverSave, forKey: AppServices.neverSaveKey)
+                                Task { [neverSave] in await model.services.credentials.setNeverSaveDomains(Set(neverSave)) }
+                            }
+                            .controlSize(.small)
+                            .accessibilityLabel("Ask again to save passwords on \(host)")
+                        }
+                        .padding(.vertical, 5)
                     }
                 }
             }
@@ -134,6 +155,7 @@ struct PasswordsPane: View {
 
     private func load() async {
         legacyCount = PasswordStore.legacyKeychainCount()
+        neverSave = await model.services.credentials.neverSaveDomains.sorted()
         do {
             credentials = try await model.services.passwords.allCredentials()
             loadError = nil
@@ -144,10 +166,28 @@ struct PasswordsPane: View {
     }
 }
 
+/// Copies a secret so clipboard managers skip it, and clears it after a minute if nothing else was copied.
+@MainActor
+enum SecretClipboard {
+    static func copy(_ secret: String) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(secret, forType: .string)
+        board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+        let change = board.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            if board.changeCount == change { board.clearContents() }
+        }
+    }
+}
+
 private struct CredentialRow: View {
     let credential: Credential
+    let store: PasswordStore
     let onDelete: () -> Void
     @State private var hovering = false
+    @State private var shown: String?
+    @State private var copied = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -161,12 +201,29 @@ private struct CredentialRow: View {
                 Text(credential.host).font(.system(size: 13)).lineLimit(1)
                 Text(credential.username.isEmpty ? "No username" : credential.username)
                     .font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                if let shown {
+                    Text(shown).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                }
             }
             Spacer()
             if let used = credential.lastUsed {
                 Text("Used \(used.formatted(.relative(presentation: .named)))")
                     .font(.system(size: 11)).foregroundStyle(.tertiary)
             }
+            Button {
+                if shown != nil { shown = nil } else { unlock("show the password for \(credential.host)") { shown = $0 } }
+            } label: { Image(systemName: shown == nil ? "eye" : "eye.slash") }
+                .buttonStyle(.borderless)
+                .opacity(hovering || shown != nil ? 1 : 0.35)
+                .help(shown == nil ? "Show Password" : "Hide Password")
+                .accessibilityLabel("\(shown == nil ? "Show" : "Hide") password for \(credential.host)")
+            Button {
+                unlock("copy the password for \(credential.host)") { SecretClipboard.copy($0); copied = true }
+            } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
+                .buttonStyle(.borderless)
+                .opacity(hovering || copied ? 1 : 0.35)
+                .help("Copy Password")
+                .accessibilityLabel("Copy password for \(credential.host)")
             Button(action: onDelete) { Image(systemName: "trash") }
                 .buttonStyle(.borderless)
                 .opacity(hovering ? 1 : 0.35)
@@ -176,6 +233,15 @@ private struct CredentialRow: View {
         .padding(.vertical, 7)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
+        // Don't leave a password on screen, or a stale tick.
+        .task(id: shown) { if shown != nil, (try? await Task.sleep(for: .seconds(30))) != nil { shown = nil } }
+        .task(id: copied) { if copied, (try? await Task.sleep(for: .seconds(2))) != nil { copied = false } }
+    }
+
+    private func unlock(_ reason: String, then use: @escaping (String) -> Void) {
+        Task {
+            if let password = try? await store.revealPassword(for: credential, reason: reason).password { use(password) }
+        }
     }
 
     private var color: Color {

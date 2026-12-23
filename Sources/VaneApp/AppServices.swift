@@ -17,7 +17,8 @@ final class AppServices {
     let history: HistoryStore?
     let engine: PaletteEngine
     let passwords = PasswordStore(vaultURL: AppPaths.support.appendingPathComponent("Vane Pass.kdbx"))
-    lazy var credentials = CredentialsCoordinator(store: passwords)
+    static let neverSaveKey = "neverSavePasswordsFor"
+    lazy var credentials = CredentialsCoordinator(store: passwords, neverSaveDomains: Set(UserDefaults.standard.stringArray(forKey: Self.neverSaveKey) ?? []))
     let blocking = BlockingAdapter()
     let extensions = ExtensionHost()
     var privacy = PrivacySettings()
@@ -117,6 +118,7 @@ final class AppServices {
         wireExtensions()
         await extensions.loadInstalled()
         runtime.startHibernation()
+        lockPasswordsWhenAway()
         PowerMonitor.shared.start()
         announceArchived(store.runArchive())
         Task { try? await engine.refreshHistoryCache() }
@@ -437,11 +439,7 @@ extension AppServices: WebTabDelegate {
                 guard let first = suggestions.first else { return }
                 CredentialBanner.offerFill(suggestion: first, count: suggestions.count, insecure: tab.url?.scheme != "https",
                                            in: window(showing: tab.id)) { [weak self] in
-                    guard let self else { return }
-                    Task {
-                        guard let values = await self.credentials.fillValues(for: first) else { return }
-                        tab.fillCredentials(username: values.username, password: values.password)
-                    }
+                    self?.fill(suggestions, in: tab, host: host)
                 }
             }
         case "submitted":
@@ -455,6 +453,55 @@ extension AppServices: WebTabDelegate {
             }
         default: break
         }
+    }
+}
+
+// MARK: - Vane Pass
+extension AppServices {
+    /// Edit → Fill Password: brings back an offer that was missed or dismissed.
+    func fillPassword(in tab: WebTab) {
+        guard let host = tab.url?.host() else { return }
+        Task {
+            let suggestions = await credentials.didFindForms(host: host)
+            if suggestions.isEmpty { Toast.show("No saved passwords for \(host)", in: window(showing: tab.id)) }
+            fill(suggestions, in: tab, host: host)
+        }
+    }
+
+    /// One login fills right away (after Touch ID); several ask which one first.
+    private func fill(_ suggestions: [CredentialSuggestion], in tab: WebTab, host: String) {
+        guard suggestions.count > 1 else {
+            if let only = suggestions.first { fill(only, in: tab, host: host) }
+            return
+        }
+        let menu = NSMenu()
+        for s in suggestions {
+            menu.addItem(ClosureMenuItem(title: s.displayTitle) { [weak self] in self?.fill(s, in: tab, host: host) })
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    private func fill(_ suggestion: CredentialSuggestion, in tab: WebTab, host: String) {
+        Task {
+            let window = window(showing: tab.id)
+            guard let values = await credentials.fillValues(for: suggestion) else {
+                return Toast.show("Not filled: Vane couldn\u{2019}t confirm it\u{2019}s you", in: window)
+            }
+            if await !tab.fillCredentials(username: values.username, password: values.password, onlyOn: host) {
+                Toast.show("No sign-in form to fill on this page", in: window)
+            }
+        }
+    }
+
+    /// One Touch ID covers five minutes of filling, but not past the Mac sleeping or locking.
+    private func lockPasswordsWhenAway() {
+        let gate = passwords.gate
+        let lock: @Sendable (Notification) -> Void = { _ in Task { await gate.lock() } }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(forName: name, object: nil, queue: nil, using: lock)
+        }
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: nil, using: lock)
     }
 }
 

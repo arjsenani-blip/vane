@@ -48,6 +48,7 @@ enum Menus {
             item("Paste", #selector(NSText.paste(_:)), "v", target: nil),
             item("Select All", #selector(NSText.selectAll(_:)), "a", target: nil),
             .separator(),
+            item("Fill Password", #selector(AppDelegate.fillPassword), "\\", target: target),
             item("Copy Link", #selector(AppDelegate.copyURL), "c", [.command, .shift], target: target),
             item("Find…", #selector(AppDelegate.find), "f", target: target),
             item("Find Next", #selector(AppDelegate.findNext), "g", target: target),
