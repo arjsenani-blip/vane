@@ -36,7 +36,7 @@ scripts/             bundle.sh (assemble + codesign .app), bench-memory.sh, upda
 
 ## Rules
 - **Zero telemetry.** The only network requests the app itself makes: filter-list updates (easylist.to, secure.fanboy.co.uk), DoH lookups to the chosen resolver, site favicons, and `clients2.google.com` / `clients2.googleusercontent.com` **only when the user installs an extension**, and the update check: `api.github.com/repos/arjsenani-blip/vane/releases/latest` once a day (toggle in Settings → About, skipped for Vane Dev unless `--force-update-check`), plus the release DMG from `github.com` / GitHub's asset CDN only when the user clicks Install. No analytics. Search suggestions (what's typed in the palette, sent cookieless to the chosen engine's OpenSearch endpoint) are on by default at the user's request (2026-11-12), toggle in Settings → Search, never in private windows. Default engine: Google.
-- Glass (`NSGlassEffectView` / visual effect) only on sidebar, palette, HUDs — never on tab rows or page content. Respect Reduce Transparency / Reduce Motion / Increase Contrast.
+- Glass (`NSGlassEffectView` / visual effect) only on palette and HUDs — never on tab rows or page content. The window frame and sidebar are solid space colours (the see-through frame was removed at the user's request, 2026-12-23). Respect Reduce Transparency / Reduce Motion / Increase Contrast.
 - Design tokens in `ChromeUI/Tokens.swift` match `docs/research/05-design-language.md`; don't hard-code window radii.
 - Anything requiring a restricted entitlement (passkeys) is behind a runtime availability check and degrades gracefully in ad-hoc builds.
 - Keep hot paths (palette keystroke → results) under 16 ms; ranking work off the main thread except the in-memory pass.

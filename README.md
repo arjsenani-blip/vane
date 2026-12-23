@@ -1,39 +1,64 @@
-<p align="center">
-  <img alt="Vane 1.2 for macOS. Browse lighter. Vertical tabs, spaces and a command palette. Native, private, 40 MB idle." src="docs/marketing/hero.png">
-</p>
-
 <h1 align="center">Vane</h1>
 
 <p align="center">
-  A privacy-first, keyboard-driven browser for macOS in the spirit of Arc.<br>
-  Native Swift and AppKit on the system WebKit, so it idles at 0% CPU and about 40&nbsp;MB and feels like a Mac app.
+  A Mac browser that keeps your tabs down the side, blocks ads and trackers,<br>
+  and has no telemetry.
 </p>
 
 <p align="center">
-  <a href="https://github.com/arjsenani-blip/vane/releases/latest"><img alt="Download Vane" src="https://img.shields.io/github/v/release/arjsenani-blip/vane?label=Download&style=for-the-badge&color=8b5cf6"></a>
-  <img alt="macOS 15.4+" src="https://img.shields.io/badge/macOS-15.4%2B-111?style=for-the-badge&logo=apple">
-  <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?style=for-the-badge&logo=swift&logoColor=white">
-  <img alt="Zero telemetry" src="https://img.shields.io/badge/telemetry-zero-10b981?style=for-the-badge">
+  <a href="https://github.com/arjsenani-blip/vane/releases/latest"><b>Download for macOS 15.4 or later</b></a>
 </p>
 
 <p align="center">
-  <img alt="0.6 s launch to first window. 40 MB app process at idle. Half the total memory of Edge with the same five sites. Zero telemetry." src="docs/marketing/stats.png">
+  <img alt="A Vane window: folders and tabs in a peach and lilac sidebar on the left, a Wikipedia article about rose windows on the right" src="docs/marketing/hero.png">
 </p>
 
-<p align="center">
-  <img alt="New in 1.2: a see-through glass window, the Vane Pass password vault with Touch ID, tabs that sort themselves into folders, trails that show which page a link came from, and hand-made motion" src="docs/marketing/new.png">
-</p>
+Vane is written in Swift and uses WebKit, the engine already on your Mac, so there is no second copy of Chrome to run. Its own process sits at about 40 MB when idle. With the same five sites open, all of Vane used about half the memory of Microsoft Edge ([measurements](docs/benchmarks.md)).
 
-<p align="center">
-  <img alt="Command palette, reader mode, dark mode, privacy protections, sleeping tabs and swipeable spaces" src="docs/marketing/features.png">
-</p>
+<table>
+<tr>
+<td width="50%" valign="top">
+<img alt="Sidebar with an open folder, a closed folder and three grouped Wikipedia tabs" src="docs/marketing/folders.png">
+<h3>Tabs that sort themselves</h3>
+Tabs about the same thing gather into a folder. Links you open from a page line up under it, so you can see where each one came from. Tabs you leave alone go to sleep and give their memory back.
+</td>
+<td width="50%" valign="top">
+<img alt="Command palette listing tab actions with their keyboard shortcuts" src="docs/marketing/palette.png">
+<h3>One box for everything</h3>
+<kbd>⌘</kbd><kbd>T</kbd> finds a tab, a page you visited or a search. <kbd>⌘</kbd><kbd>K</kbd> runs any command and shows its shortcut.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img alt="The Shelf at the bottom of the sidebar holding two pictures, a quote and a link" src="docs/marketing/shelf.png">
+<h3>The Shelf <sub>coming in the next release</sub></h3>
+Drag pictures, quotes, links and files off a page and keep them at the bottom of the sidebar until you need them. When it is empty, it is gone.
+</td>
+<td width="50%" valign="top">
+<img alt="Reader mode showing an article title and pictures on a plain page" src="docs/marketing/reader.png">
+<h3>Just the article</h3>
+Reader mode removes everything except the words and pictures, and runs none of the page's scripts.
+</td>
+</tr>
+</table>
 
-> This repository previously held a Chromium/Helium-based prototype. It is preserved on the [`helium-archive`](../../tree/helium-archive) branch.
+### A colour for each space
+
+Keep work, school and home in separate spaces, each with its own colours, cookies and logins. Swipe with two fingers to move between them.
+
+<img alt="The same window in the dark Midnight theme" src="docs/marketing/dark.png">
+
+### Private by default
+
+- Ads and trackers are blocked from the first request, using EasyList and EasyPrivacy.
+- Site lookups are encrypted, through Quad9 unless you pick another service.
+- Passwords live in Vane Pass, an encrypted KeePass vault on your Mac that opens with Touch ID.
+- There is no telemetry. Vane itself connects only for filter lists, site lookups, site icons, updates, extensions you install, and search suggestions, which you can turn off.
 
 ## Build and run
 
 ```sh
-swift test                      # ~200 tests
+swift test                      # about 280 tests
 scripts/bundle.sh release       # → build/Vane.app as "Vane Dev" (own data folder)
 scripts/install.sh              # → /Applications/Vane.app (real identity)
 scripts/bench-memory.sh         # idle footprint vs the 150 MB budget
@@ -52,7 +77,10 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 | Total memory, all processes | **666–752 MB** | 1,301–1,335 MB |
 | Idle app process | **40 MB** | n/a |
 
-## What works today (verified on this Mac, 2026-11-11)
+## What works today
+
+<details>
+<summary>The full list, with how each part was checked (2026-11-11 and later)</summary>
 
 | Area | Status | Evidence |
 |---|---|---|
@@ -80,7 +108,6 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 | Find on page, downloads, session restore, archive of stale tabs | ✅ | |
 | Vane Pass: encrypted KeePass (KDBX 4) vault, Touch ID to fill, show or copy, CSV import/export from Passwords, Safari, Chrome | ✅ | Vault, unlock and fill tests |
 | Trails (links line up under their source tab) and automatic folders by subject | ✅ | Tests + screenshots |
-| Glass window frame; solid with Reduce Transparency, Increase Contrast or in full screen | ✅ | Light and dark screenshots |
 | Autofill banner (fill / save / update) | ✅ | Live login form: detected, submitted, offered to save in < 1 ms |
 | Strong password suggestions on sign-up forms; guided import from Apple Passwords | ✅ | Banner offered and filled password + confirm |
 | Passkeys with Touch ID (Vane's own authenticator, ES256) | ✅ | webauthn.io: created a passkey after Touch ID |
@@ -89,6 +116,8 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 | DNS-over-HTTPS (Quad9 by default; Cloudflare, Mullvad) | ✅ | Connection reports show `dnsProtocol=https`; pages load through the proxy |
 | Import everything from Arc: spaces with themes, emoji and nested folders, Today tabs, history, passwords, cookies, Web Store extensions; bookmarks from Chromium browsers and Safari | ✅ Tested on sample files | Arc isn't installed here, so it hasn't been tried on real Arc data. Split views come in as plain tabs; archived tabs and easels are skipped |
 | Chrome Web Store extensions ("Add to Vane" on store pages, ⌘K → Add Extension) | ✅ MV3 via WebKit | uBlock Origin Lite installed from the store, loaded with no errors, popup works; Dark Reader loads; Bitwarden's background script fails |
+
+</details>
 
 ## Apple Passwords: what's possible
 
@@ -112,6 +141,8 @@ See `CLAUDE.md` for the module map and rules. Every decision is backed by a rese
 - Fingerprint defenses run in the page world and can be detected by scripts like CreepJS.
 - Sites behave as they do in Safari, quirks included. A few sites misbehave when a non-Safari app identifies as Safari (Google Docs rendered its canvas at half resolution), so `SiteQuirks` adjusts the user agent for them.
 - Ad-hoc builds change their code signature on every rebuild, so macOS may ask again for Keychain access.
+
+> This repository previously held a Chromium/Helium-based prototype. It is preserved on the [`helium-archive`](../../tree/helium-archive) branch.
 
 ## Licenses
 
