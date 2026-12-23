@@ -88,11 +88,12 @@ public final class TopTabBar: NSView {
         guard old.favorites != new.favorites || old.pinned != new.pinned || old.today != new.today
                 || old.selected != new.selected || old.accentHue != new.accentHue || strip.arrangedSubviews.isEmpty else { return }
         strip.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        // Favorites and pinned as icon-only chips, then today's tabs, oldest first like a classic tab bar.
+        // Favorites and pinned as icon-only chips, then today's tabs, oldest first like a classic tab bar
+        // (a trail already runs oldest to newest).
         for row in new.favorites + new.pinned {
             strip.addArrangedSubview(chip(row, compact: true))
         }
-        for row in new.today.reversed() {
+        for row in (new.current?.trails ?? []).reversed().joined() {
             strip.addArrangedSubview(chip(row, compact: false))
         }
         // When the row overflows, pan so the selected tab is on screen.

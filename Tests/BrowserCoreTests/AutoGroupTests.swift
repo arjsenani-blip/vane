@@ -27,16 +27,14 @@ import Testing
         #expect(s.groupTodayByCategory(in: sid) == 0)   // nothing left to group
     }
 
-    @Test func autoJoinsExistingFolderAndStartsOneAtThree() {
+    @Test func autoJoinsExistingFolderAndStartsOneAtTwo() {
         let s = BrowserStore()
         let x = s.openTab(URL(string: "https://docs.google.com/document/d/1"))
         #expect(!s.autoGroup(x))
         let y = s.openTab(URL(string: "https://www.notion.so/page"))
-        #expect(!s.autoGroup(y))
-        let z = s.openTab(URL(string: "https://www.figma.com/file/3"))
-        #expect(s.autoGroup(z))
+        #expect(s.autoGroup(y))
         let folder = s.currentSpace.folders.first { $0.name == "Docs & Work" }
-        #expect(Set(folder?.tabs ?? []) == [x, y, z])
+        #expect(Set(folder?.tabs ?? []) == [x, y])
         let w = s.openTab(URL(string: "https://linear.app/team/issue/4"))
         #expect(s.autoGroup(w))
         #expect(s.currentSpace.folders.count == 1)

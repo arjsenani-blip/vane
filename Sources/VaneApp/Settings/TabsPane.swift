@@ -54,7 +54,7 @@ struct TabsPane: View {
                 Toggle(isOn: $model.autoGroup) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Group tabs by category").font(.system(size: 13))
-                        Text("Three tabs of one kind (Social, Video, Code, News…) gather into a folder. ⌘K → Group Tabs by Category does it now.")
+                        Text("Two tabs of one kind (Social, Video, Code, News…) gather into a folder. Tabs opened from a link stay under the tab they came from. ⌘K → Group Tabs by Category does it now.")
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }

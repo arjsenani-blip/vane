@@ -57,6 +57,8 @@ final class AppServices {
     init() {
         try? FileManager.default.createDirectory(at: AppPaths.support, withIntermediateDirectories: true)
         store = BrowserStore(snapshot: sessionStore.load())
+        // Tabs kept from last time may never load again, and sorting otherwise waits for a page load.
+        if BrowserStore.autoGroupEnabled { for space in store.spaces { store.groupTodayByCategory(in: space.id) } }
         runtime = TabRuntime(store: store)
         // Settings → Search & Tabs "sleep after" (it used to reset every launch).
         let sleepMinutes = UserDefaults.standard.double(forKey: "sleepMinutes")
@@ -378,8 +380,7 @@ extension AppServices: WebTabDelegate {
     }
 
     func webTab(_ tab: WebTab, openInNewTab request: URLRequest, background: Bool, configuration: WKWebViewConfiguration?) -> WKWebView? {
-        guard let space = store.space(containing: tab.id) else { return nil }
-        let id = store.openTab(request.url, select: !background, in: space.id)
+        guard let id = store.openTab(request.url, from: tab.id, select: !background) else { return nil }
         guard let configuration else {
             // ⌘-click: a normal tab that loads its URL when shown.
             if !background { frontController?.scheduleRefresh() }

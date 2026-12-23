@@ -374,7 +374,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 url: awake ? (w?.url ?? t.url) : t.url,
                 sleeping: t.isSleeping || !awake,
                 loading: w?.isLoading ?? false,
-                playing: t.activity.contains(.playingMedia))
+                playing: t.activity.contains(.playingMedia),
+                trail: t.trail)
         }
         var builtPages: [SidebarState.Page] = []
         for sp in visible {
@@ -1182,7 +1183,7 @@ extension BrowserWindowController: SidebarDelegate {
     func groupTabsBySite() {
         let moved = store.groupTodayByCategory(in: windowSpace.id)
         refresh()
-        Toast.show(moved == 0 ? "No category has two tabs open yet" : "Grouped \(moved) tabs by category", in: window)
+        Toast.show(moved == 0 ? "Nothing to group yet" : "Grouped \(moved) tabs by category", in: window)
     }
 
     func sidebarToggleFolder(_ id: UUID) {

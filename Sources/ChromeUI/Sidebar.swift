@@ -14,9 +14,11 @@ public struct SidebarState: Equatable {
         /// Set on the row that stands for a split view: every pane's tab, in pane order
         /// (the row's own `id` is the first). The other members get no row of their own.
         public var split: [Row]?
-        public init(id: TabID, title: String, url: URL?, sleeping: Bool, loading: Bool, playing: Bool, split: [Row]? = nil) {
+        /// Today neighbours with the same trail were opened from one another's links.
+        public var trail: TabID?
+        public init(id: TabID, title: String, url: URL?, sleeping: Bool, loading: Bool, playing: Bool, split: [Row]? = nil, trail: TabID? = nil) {
             self.id = id; self.title = title; self.url = url; self.sleeping = sleeping; self.loading = loading; self.playing = playing
-            self.split = split
+            self.split = split; self.trail = trail
         }
         /// Every tab this row shows.
         public var members: [TabID] { split?.map(\.id) ?? [id] }
@@ -32,6 +34,12 @@ public struct SidebarState: Equatable {
         public var favorites: [Row] = []
         public var pinned: [Row] = []
         public var today: [Row] = []
+        /// Today in runs: a tab followed by the ones its links opened.
+        var trails: [[Row]] {
+            today.reduce(into: []) { runs, r in
+                if let t = r.trail, runs.last?.last?.trail == t { runs[runs.count - 1].append(r) } else { runs.append([r]) }
+            }
+        }
         public var selected: TabID?
         public init(id: UUID, name: String, theme: SpaceTheme) { self.id = id; self.name = name; self.theme = theme }
         /// There's something to clear besides the tab you're on: a group, or another Today tab.
@@ -966,7 +974,9 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 default: return false
                 }
             }
-            for i in rows.indices where oldRows[i] != rows[i] || touchesSelection(rows[i]) {
+            // A tab joining or leaving a trail changes its neighbours' lines too.
+            let retrailed = old.today.map(\.trail) != new.today.map(\.trail)
+            for i in rows.indices where retrailed || oldRows[i] != rows[i] || touchesSelection(rows[i]) {
                 if let v = table.view(atColumn: 0, row: i, makeIfNecessary: false) { configure(v, row: i) }
             }
             return
@@ -1078,6 +1088,13 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func treeSlice(_ row: Int) -> TreeSlice? {
+        if case .tab(let r, .today) = rows[row] {
+            // The trail's first tab keeps its icon; the line hangs below it.
+            guard let run = page.trails.first(where: { $0.contains { $0.id == r.id } }),
+                  let i = run.firstIndex(where: { $0.id == r.id }), i > 0 else { return nil }
+            let line = page.theme.lineStops(dark: style.onDark)
+            return TreeSlice(index: i - 1, count: run.count - 1, top: line[0], bottom: line[1])
+        }
         guard case .child(_, let folder) = rows[row] else { return nil }
         let siblings = rows.indices.filter { if case .child(_, folder) = rows[$0] { true } else { false } }
         var group = false
@@ -1183,7 +1200,9 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let entries = rows[..<row].filter { switch $0 { case .tab, .folder: true; default: false } }
             delegate?.sidebarMove(id, to: .pinned, index: entries.count)
         } else {
-            delegate?.sidebarMove(id, to: .today, index: row - dividerRow - 1)
+            // The list closes up where the tab leaves, so a move down lands one row higher.
+            let from = rows.firstIndex { if case .tab(let r, .today) = $0 { r.id == id } else { false } } ?? row
+            delegate?.sidebarMove(id, to: .today, index: row - dividerRow - 1 - (from < row ? 1 : 0))
         }
         return true
     }
@@ -1210,7 +1229,7 @@ final class SidebarTableView: NSTableView {
 
 // MARK: - Cells
 
-/// One row's piece of the line beside an open group's tabs.
+/// One row's piece of the line beside an open group's tabs, or beside a trail.
 struct TreeSlice: Equatable {
     var index: Int, count: Int
     var top: ThemeColor, bottom: ThemeColor

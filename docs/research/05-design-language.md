@@ -21,7 +21,7 @@
 
 ## Calm look (2026-12, as built)
 - Pastel gradient per space behind everything (`SpaceTheme.frameStops`), including a pastel white and a pastel black. The page floats over it with a soft wide shadow; the selected tab is a white (dark: 14% white) card. This replaces the flat frame and the accent-tinted selection above.
-- Sidebar, top to bottom: space name, address pill, pinned tiles, folders, tab groups, "Today", player, space dots. No space rail. Group icons are line drawings (`LineIcons.swift`), never emoji. The open group has a line beside its tabs.
+- Sidebar, top to bottom: space name, address pill, pinned tiles, folders, tab groups, "Today", player, space dots. No space rail. Group icons are line drawings (`LineIcons.swift`), never emoji. The open group has a line beside its tabs. A Today tab has the same line beside the tabs its links opened (a trail); groups form at two loose tabs of a kind and never pull tabs out of a trail.
 - Space dots (`SpaceDots.swift`): the current dot stretches to the next one, following the swipe.
 - Player: big artwork while there is room, a small strip when the tabs need it.
 - Motion (`Motion.swift`): dragging a tab sends two rings through it from the pointer (0.75 s, 24 pre-drawn pictures); small one-shot pops, turns and fades elsewhere. Core Animation on transform and opacity only, no timers or endless loops, all off under Reduce Motion.

@@ -69,12 +69,38 @@ public final class BrowserStore {
         return tab.id
     }
 
+    /// Opens a link's tab at the end of the trail its opener is on. Openers outside Today
+    /// (pinned, favorite, in a folder) have no trail, so those links open as plain Today tabs.
+    public func openTab(_ url: URL?, from opener: TabID, select: Bool) -> TabID? {
+        guard let space = space(containing: opener) else { return nil }
+        let id = openTab(url, select: select, in: space.id)
+        guard tabs[opener]?.tier == .today else { return id }
+        let trail = tabs[opener]?.trail ?? opener
+        tabs[opener]?.trail = trail
+        tabs[id]?.trail = trail
+        mutateSpace(space.id) { $0.insert(id, tier: .today, at: endOfTrail(trail, in: space)) }
+        return id
+    }
+
+    /// Where the next tab of a trail goes in Today; nil when none of it is left there.
+    private func endOfTrail(_ trail: TabID?, in space: Space) -> Int? {
+        guard let trail else { return nil }
+        return space.today.lastIndex { tabs[$0]?.trail == trail }.map { $0 + 1 }
+    }
+
+    /// Another Today tab is on the same trail.
+    private func isOnTrail(_ id: TabID, in space: Space) -> Bool {
+        guard let trail = tabs[id]?.trail else { return false }
+        return space.today.contains { $0 != id && tabs[$0]?.trail == trail }
+    }
+
     /// Opens a copy of a tab (same URL and title) directly below it: same tier,
     /// same folder, same space. Returns nil if the tab doesn't exist.
     @discardableResult
     public func duplicate(_ id: TabID, select: Bool = true) -> TabID? {
         guard let source = tabs[id], let owner = space(containing: id) else { return nil }
-        let copy = TabRecord(url: source.url, title: source.title, tier: source.tier)
+        var copy = TabRecord(url: source.url, title: source.title, tier: source.tier)
+        copy.trail = source.trail
         tabs[copy.id] = copy
         mutateSpace(owner.id) { space in
             if let fi = space.folders.firstIndex(where: { $0.tabs.contains(id) }) {
@@ -129,9 +155,10 @@ public final class BrowserStore {
         guard var tab = closed.popLast() else { return nil }
         tab.isSleeping = true
         tab.lastActive = Date()
+        let index = tab.tier == .today ? endOfTrail(tab.trail, in: currentSpace) : nil
         tabs[tab.id] = tab
         mutateSpace(currentSpaceID) { space in
-            space.insert(tab.id, tier: tab.tier)
+            space.insert(tab.id, tier: tab.tier, at: index)
             space.selected = tab.id
         }
         return tab.id
@@ -141,6 +168,15 @@ public final class BrowserStore {
         guard let owner = space(containing: id) else { return }
         tabs[id]?.tier = tier
         mutateSpace(owner.id) { $0.insert(id, tier: tier, at: index) }
+        // Dropped between two tabs of a trail it joins; moved away from its own trail it leaves.
+        var trail: TabID?
+        if tier == .today, let today = space(containing: id)?.today, let i = today.firstIndex(of: id) {
+            let above = i > 0 ? tabs[today[i - 1]]?.trail : nil
+            let below = i + 1 < today.count ? tabs[today[i + 1]]?.trail : nil
+            let own = tabs[id]?.trail
+            trail = above == below ? above : own == above || own == below ? own : nil
+        }
+        tabs[id]?.trail = trail
     }
 
     public func update(_ id: TabID, _ change: (inout TabRecord) -> Void) {
@@ -299,6 +335,7 @@ public final class BrowserStore {
                 mutateSpace(owner.id) { $0.remove(tabID) }
             }
             tabs[tabID]?.tier = .pinned
+            tabs[tabID]?.trail = nil
         }
         mutateSpace(space.id) { sp in
             sp.folders = sp.folders.map { var f = $0; f.tabs.removeAll { $0 == tabID }; return f }
@@ -488,13 +525,13 @@ public final class BrowserStore {
     }
 
     /// Gathers Today tabs from every category with at least `minimum` of them into a
-    /// folder named for it, reusing one already there. Returns how many moved.
+    /// folder named for it, reusing one already there. Trails stay whole. Returns how many moved.
     @discardableResult
     public func groupTodayByCategory(in spaceID: UUID, minimum: Int = 2) -> Int {
         guard let space = spaces.first(where: { $0.id == spaceID }) else { return 0 }
         var byCat: [String: [TabID]] = [:], order: [(name: String, icon: String)] = []
         for id in space.today {
-            guard let c = Self.category(for: tabs[id]?.url) else { continue }
+            guard !isOnTrail(id, in: space), let c = Self.category(for: tabs[id]?.url) else { continue }
             if byCat[c.name] == nil { order.append(c) }
             byCat[c.name, default: []].append(id)
         }
@@ -511,13 +548,14 @@ public final class BrowserStore {
     }
 
     /// Auto mode, run when a Today tab lands on a page: it joins its category's folder if
-    /// one exists, or starts one once `minimum` Today tabs share the category. Returns true if it moved.
+    /// one exists, or starts one once `minimum` Today tabs share the category. Trails stay whole.
+    /// Returns true if it moved.
     @discardableResult
-    public func autoGroup(_ id: TabID, minimum: Int = 3) -> Bool {
-        guard tabs[id]?.tier == .today, let space = space(containing: id),
+    public func autoGroup(_ id: TabID, minimum: Int = 2) -> Bool {
+        guard tabs[id]?.tier == .today, let space = space(containing: id), !isOnTrail(id, in: space),
               let c = Self.category(for: tabs[id]?.url) else { return false }
         if let folder = categoryFolder(in: space, named: c.name) { moveTab(id, toFolder: folder); return true }
-        let same = space.today.filter { Self.category(for: tabs[$0]?.url)?.name == c.name }
+        let same = space.today.filter { !isOnTrail($0, in: space) && Self.category(for: tabs[$0]?.url)?.name == c.name }
         guard same.count >= minimum else { return false }
         let folder = newCategoryFolder(in: space.id, c)
         for t in same { moveTab(t, toFolder: folder) }

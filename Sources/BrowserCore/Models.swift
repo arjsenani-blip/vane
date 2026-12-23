@@ -29,6 +29,8 @@ public struct TabRecord: Codable, Sendable, Identifiable, Equatable {
     public var interactionState: Data?
     /// Set by the web layer; hibernation never touches a tab while any of these hold.
     public var activity: TabActivity
+    /// Shared by a Today tab and the tabs opened from its links; neighbours with the same value form a trail.
+    public var trail: TabID?
 
     public init(
         id: TabID = TabID(),

@@ -115,6 +115,15 @@ enum DebugSnapshot {
                 services.store.move(p, to: .pinned)
                 c.refresh()
             }
+            if args.contains("--demo-trail"), let c = services.frontController {
+                // Links opened from the current tab, the way a ⌘-click does it.
+                if let from = services.store.selectedTab.flatMap({ services.runtime.tab($0.id) }) {
+                    for u in ["https://www.reddit.com/r/headphones", "https://www.youtube.com/watch?v=1", "https://www.amazon.com/dp/1"] {
+                        _ = services.webTab(from, openInNewTab: URLRequest(url: URL(string: u)!), background: true, configuration: nil)
+                    }
+                }
+                c.refresh()
+            }
             if args.contains("--demo-folders"), let c = services.frontController {
                 let sid = c.windowSpace.id
                 let closed = services.store.newFolder(in: sid, name: "Reading list")
