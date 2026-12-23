@@ -18,11 +18,6 @@ public final class TabRuntime {
     public private(set) var pressure: MemoryPressure = .normal
     /// Tabs on screen right now; set by window controllers.
     public var foreground: Set<TabID> = []
-    /// On battery or in Low Power Mode: hibernation uses `HibernationPolicy.onBattery()`.
-    /// Unplugging runs a pass straight away instead of waiting for the next tick.
-    public var onBattery = false {
-        didSet { if onBattery && !oldValue && timer != nil { Task { await runHibernation() } } }
-    }
     public weak var delegate: WebTabDelegate?
     /// Profiles whose data must never touch disk (private windows).
     public var ephemeralProfiles: Set<UUID> = []
@@ -136,19 +131,19 @@ public final class TabRuntime {
         }
         source.activate()
         pressureSource = source
-        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { _ = Task { await self?.runHibernation() } }
         }
-        timer?.tolerance = 15   // let macOS batch this wake-up
+        timer?.tolerance = 60   // let macOS batch this wake-up
     }
 
     public func runHibernation(now: Date = Date()) async {
-        for t in tabs.values where t.isAwake { await t.refreshMediaState() }
-        for (id, t) in tabs { store.update(id) { $0.activity = t.activity } }
+        for t in tabs.values where t.isAwake { t.refreshMediaState() }
+        // Playing media counts as use, so the idle timeout starts when it stops.
+        for (id, t) in tabs { store.update(id) { $0.activity = t.activity; if t.activity.contains(.playingMedia) { $0.lastActive = now } } }
         let records = tabs.keys.compactMap { store.tabs[$0] }.filter { !$0.isSleeping }
-        let policy = onBattery ? hibernation.onBattery() : hibernation
         let grouped = Set(store.spaces.flatMap { $0.folders.flatMap(\.tabs) })
-        let victims = policy.tabsToSleep(records, foreground: foreground, grouped: grouped, pressure: pressure, now: now)
+        let victims = hibernation.tabsToSleep(records, foreground: foreground, grouped: grouped, pressure: pressure, now: now)
         for id in victims { await sleep(id) }
     }
 }

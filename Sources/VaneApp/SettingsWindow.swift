@@ -46,6 +46,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         w.delegate = self
         window = w
         self.model = model
+        // Dev harness beside someone using the Mac: off every screen, no focus steal.
+        if AppPaths.isDev, ProcessInfo.processInfo.environment["VANE_OFFSCREEN"] == "1" {
+            w.setFrameOrigin(NSPoint(x: -30000, y: -30000)); w.orderBack(nil); return
+        }
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
     }

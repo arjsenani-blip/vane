@@ -77,7 +77,7 @@ final class BrowserImportOptionsView: NSStackView {
             }
             let hasProfiles = !arc.profiles.isEmpty
             rows.append(("history", "clock.arrow.circlepath", "History", "Up to 100,000 pages", hasProfiles))
-            rows.append(("passwords", "key", "Passwords", "Saved to Vane’s Keychain", hasProfiles))
+            rows.append(("passwords", "key", "Passwords", "Saved to Vane Pass", hasProfiles))
             rows.append(("cookies", "circle.hexagongrid", "Cookies", "Stay signed in to sites", hasProfiles))
             let n = arc.extensions.count
             rows.append(("extensions", "puzzlepiece.extension", "Extensions", n == 0 ? "None from the Web Store" : "\(n) from the Chrome Web Store", n > 0))

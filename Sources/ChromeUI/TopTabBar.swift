@@ -13,6 +13,9 @@ public final class TopTabBar: NSView {
     private let pill = URLPill()
     private let strip = NSStackView()
     private let scroll = NSView()
+    private var stripLead: NSLayoutConstraint!
+    private var stripFit: NSLayoutConstraint!
+    private var offset: CGFloat = 0
     private let newTab = SidebarViewController.iconButton("plus", "New Tab (⌘T)")
     private var state = SidebarState()
 
@@ -30,6 +33,10 @@ public final class TopTabBar: NSView {
         strip.alignment = .centerY
         strip.distribution = .fill
         strip.translatesAutoresizingMaskIntoConstraints = false
+        stripLead = strip.leadingAnchor.constraint(equalTo: scroll.leadingAnchor)
+        // Below window-size priority: 70 tabs clip and pan instead of widening the window to 11,000 pt.
+        stripFit = strip.trailingAnchor.constraint(lessThanOrEqualTo: scroll.trailingAnchor)
+        stripFit.priority = NSLayoutConstraint.Priority(490)
         scroll.wantsLayer = true
         scroll.layer?.masksToBounds = true
         scroll.addSubview(strip)
@@ -59,8 +66,8 @@ public final class TopTabBar: NSView {
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
             newTab.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             newTab.centerYAnchor.constraint(equalTo: centerYAnchor),
-            strip.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
-            strip.trailingAnchor.constraint(lessThanOrEqualTo: scroll.trailingAnchor),
+            stripLead,
+            stripFit,
             strip.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
         ])
         setAccessibilityRole(.toolbar)
@@ -88,7 +95,30 @@ public final class TopTabBar: NSView {
         for row in new.today.reversed() {
             strip.addArrangedSubview(chip(row, compact: false))
         }
+        // When the row overflows, pan so the selected tab is on screen.
+        layoutSubtreeIfNeeded()
+        if let sel = strip.arrangedSubviews.first(where: { ($0 as? TabChip)?.id == new.selected }) {
+            let width = scroll.bounds.width
+            if sel.frame.maxX - offset > width { offset = sel.frame.maxX - width + 4 }
+            if sel.frame.minX - offset < 0 { offset = sel.frame.minX }
+            clampOffset()
+        }
+    }
 
+    override public func layout() {
+        super.layout()
+        clampOffset()
+    }
+
+    private func clampOffset() {
+        offset = min(max(offset, 0), max(strip.frame.width - scroll.bounds.width, 0))
+        if stripLead.constant != -offset { stripLead.constant = -offset }
+    }
+
+    override public func scrollWheel(with event: NSEvent) {
+        guard strip.frame.width > scroll.bounds.width else { return super.scrollWheel(with: event) }
+        offset -= abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
+        clampOffset()
     }
 
     private func chip(_ row: SidebarState.Row, compact: Bool) -> TabChip {

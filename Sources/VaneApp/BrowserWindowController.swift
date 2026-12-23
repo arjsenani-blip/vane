@@ -112,6 +112,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var sideItem: NSSplitViewItem!
     private var cardTopToContainer: NSLayoutConstraint!
     private var cardTopToBar: NSLayoutConstraint!
+    private var contentItem: NSSplitViewItem!
+    /// The sidebar docked on the window's right instead of the left.
+    var sidebarOnRight: Bool {
+        get { UserDefaults.standard.bool(forKey: "sidebarOnRight") }
+        set { UserDefaults.standard.set(newValue, forKey: "sidebarOnRight"); applySidebarSide() }
+    }
     /// Vertical sidebar (default) or tabs on top.
     var tabsOnTop: Bool {
         get { UserDefaults.standard.bool(forKey: "tabsOnTop") }
@@ -187,11 +193,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         cardTopToBar = panes.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 0)
         contentVC.view = container
         let contentItem = NSSplitViewItem(viewController: contentVC)
+        self.contentItem = contentItem
         contentItem.minimumThickness = 400
 
-        split.addSplitViewItem(sideItem)
-        split.addSplitViewItem(contentItem)
-        split.splitView.autosaveName = "VaneSplit2"   // new name: widths saved under the old cap were stuck at the maximum
+        let onRight = sidebarOnRight
+        for item in onRight ? [contentItem, sideItem] : [sideItem, contentItem] { split.addSplitViewItem(item) }
+        split.splitView.autosaveName = Self.splitName(onRight)
         // A plain root view holds the split view, so overlays (palette,
         // banners, toasts) added to contentView sit above it instead of
         // becoming split panes.
@@ -227,9 +234,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         lastScreenFrame = screen
         UserDefaults.standard.set(NSStringFromRect(screen), forKey: Self.screenKey)
-        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames VaneSplit2") == nil {
-            split.splitView.setPosition(WindowSizing.sidebarWidth(forWindowWidth: window.frame.width, min: Tokens.Size.sidebarMin, max: Tokens.Size.sidebarDefault + 48), ofDividerAt: 0)
-        }
+        setDefaultSidebarWidthIfUnsaved()
+        sidebar.onRight = onRight
+        peekSidebar.onRight = onRight
 
         split.splitView.dividerStyle = .thin
         applyTheme(animated: false)
@@ -244,12 +251,46 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         refresh()
     }
 
+    // "VaneSplit2": widths saved under the old cap were stuck at the maximum. Each side keeps its own,
+    // since the split view saves frames by position.
+    private static func splitName(_ onRight: Bool) -> String { onRight ? "VaneSplitRight" : "VaneSplit2" }
+
+    private func setDefaultSidebarWidthIfUnsaved() {
+        guard let window, UserDefaults.standard.object(forKey: "NSSplitView Subview Frames \(Self.splitName(sidebarOnRight))") == nil else { return }
+        let w = WindowSizing.sidebarWidth(forWindowWidth: window.frame.width, min: Tokens.Size.sidebarMin, max: Tokens.Size.sidebarDefault + 48)
+        split.splitView.setPosition(sidebarOnRight ? split.splitView.bounds.width - w - split.splitView.dividerThickness : w, ofDividerAt: 0)
+    }
+
+    /// Moves the sidebar to the other side of the window (Settings → Search & Tabs).
+    private func applySidebarSide() {
+        let onRight = sidebarOnRight
+        guard (split.splitViewItems.first === sideItem) == onRight else { return }
+        let width = sideItem.isCollapsed ? nil : sidebar.view.frame.width
+        peek.hide(animated: false)
+        split.splitView.autosaveName = nil
+        split.removeSplitViewItem(sideItem)
+        split.removeSplitViewItem(contentItem)
+        for item in onRight ? [contentItem!, sideItem!] : [sideItem!, contentItem!] { split.addSplitViewItem(item) }
+        split.view.layoutSubtreeIfNeeded()
+        if let width {
+            split.splitView.setPosition(onRight ? split.splitView.bounds.width - width - split.splitView.dividerThickness : width, ofDividerAt: 0)
+        }
+        split.splitView.autosaveName = Self.splitName(onRight)
+        sidebar.onRight = onRight
+        peekSidebar.onRight = onRight
+        updateCardLeading()
+        peek.setEnabled(sidebarHidden)
+    }
+
     private func applyTabLayout(animated: Bool) {
         let top = tabsOnTop
         cardTopToContainer.isActive = !top
         cardTopToBar.isActive = top
         topBar.isHidden = !top
-        if animated { sideItem.animator().isCollapsed = top } else { sideItem.isCollapsed = top }
+        // `|| sidebarHidden`: this runs after launch restores a hidden sidebar, and used to re-dock it
+        // with the address pill still hidden, leaving no address bar at all.
+        let collapse = top || sidebarHidden
+        if animated { sideItem.animator().isCollapsed = collapse } else { sideItem.isCollapsed = collapse }
         // Inset the card on the left too when there's no sidebar beside it.
         updateCardLeading()
         refresh()
@@ -276,6 +317,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         panes.superview.flatMap { container in
             container.constraints.first { $0.firstItem === panes && $0.firstAttribute == .leading }
         }?.constant = CGFloat(app.appearance.cardInset)
+        // Sidebar on the right: the window buttons sit over the page side, so the page starts below them.
+        cardTopToContainer?.constant = sidebarOnRight && !sidebarHidden ? max(36, CGFloat(app.appearance.cardInset)) : CGFloat(app.appearance.cardInset)
     }
 
     // MARK: Store → UI
@@ -581,7 +624,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         var initial = ""
         if mode == .navigate { initial = store.selectedTab.flatMap { runtime.tab($0.id)?.url?.absoluteString } ?? "" }
         if mode == .command { initial = ">" }
-        palette.model.placeholder = mode == .newTab ? "Search or enter address" : "Search tabs, history, or type a command"
+        palette.model.placeholder = switch mode {
+        case .newTab: "Search or enter address"
+        case .command: "Type a command (⌫ to search tabs and history)"  // ⌘K opens in the Actions chip
+        case .navigate: "Search tabs, history, or type a command"
+        }
         let engine = SearchEngine.current
         let remote = SearchEngine.suggestionsEnabled && engine.suggestTemplate != nil
             && !isPrivateWindow && !app.privateProfiles.contains(store.currentSpace.profileID)
@@ -596,6 +643,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func debugSetPaletteQuery(_ q: String) { palette.model.query = q }
+    func debugDismissPalette() { palette.dismiss() }
     var debugPaletteFrame: NSRect? { palette.debugFrame }
     var debugSidebar: SidebarViewController { sidebar }
 
@@ -1300,7 +1348,9 @@ extension BrowserWindowController: SidebarDelegate {
     func openLibrary(from view: NSView? = nil, tab: LibraryModel.Tab? = nil) {
         library.model.accentHue = Tokens.accentHue
         library.model.items = DownloadCenter.shared.items.map(ChromeUI.LibraryItem.init)
-        guard let anchor = view ?? sidebar.view.window.flatMap({ _ in sidebar.view }) else { return }
+        // Tabs on top or a hidden sidebar: anchor to whatever chrome is on screen, or ⌥⌘J does nothing.
+        let side: NSView? = sidebar.view.window != nil && !sidebar.view.isHiddenOrHasHiddenAncestor ? sidebar.view : nil
+        guard let anchor = view ?? side ?? (tabsOnTop && topBar.window != nil ? topBar : window?.contentView) else { return }
         library.toggle(relativeTo: anchor, actions: self, tab: tab)
     }
 

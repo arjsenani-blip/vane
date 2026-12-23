@@ -32,6 +32,8 @@ public enum KeychainFlavor: String, Sendable {
     case legacyFileBased
     /// In-memory storage for tests and previews.
     case inMemory
+    /// Vane Pass: a KeePass KDBX 4 file (see `VaultBackend`).
+    case vault
 }
 
 /// Storage seam for `PasswordStore`. All calls are synchronous and are made from the store actor.

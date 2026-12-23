@@ -201,6 +201,15 @@ public final class SidebarViewController: NSViewController {
         didSet { sidebarButton.toolTip = isPeek ? "Keep Sidebar Open (⌘S)" : "Hide Sidebar (⌘S)" }
     }
     private let urlPill = URLPill()
+    private var nameLeading: NSLayoutConstraint!
+    /// Docked on the window's right: no traffic lights to clear at the top left.
+    public var onRight = false {
+        didSet {
+            loadViewIfNeeded()
+            nameLeading.constant = onRight ? Tokens.Space.sidebarPadding : 82
+            sidebarButton.image = NSImage(systemSymbolName: onRight ? "sidebar.right" : "sidebar.left", accessibilityDescription: "Hide Sidebar")
+        }
+    }
     /// Anchor for popovers that belong to the address (site settings).
     public var addressPill: NSView { urlPill }
     private let pager = PagerClipView()
@@ -248,6 +257,7 @@ public final class SidebarViewController: NSViewController {
         spaceName.font = .systemFont(ofSize: 13, weight: .medium)
         spaceName.textColor = .labelColor
         spaceName.lineBreakMode = .byTruncatingTail
+        spaceName.allowsExpansionToolTips = true   // long names truncate; hover reads the whole thing
         spaceName.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         spaceName.wantsLayer = true
         spaceDots.onSelect = { [weak self] i in self?.delegate?.sidebarSwitchSpace(i) }
@@ -290,11 +300,12 @@ public final class SidebarViewController: NSViewController {
         // With nothing playing the tabs get the player's room too.
         pagerToFooter = pager.bottomAnchor.constraint(equalTo: dotsHost.topAnchor, constant: -6)
         pagerToPlayer = pager.bottomAnchor.constraint(equalTo: nowPlayingView.topAnchor, constant: -6)
+        nameLeading = nameHost.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82)
         NSLayoutConstraint.activate([
             nav.topAnchor.constraint(equalTo: host.topAnchor, constant: 11),
             nav.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
             // Right after the traffic lights (they end near x = 74), on their centre line.
-            nameHost.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82),
+            nameLeading,
             nameHost.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
             nameHost.trailingAnchor.constraint(lessThanOrEqualTo: nav.leadingAnchor, constant: -6),
             urlPill.topAnchor.constraint(equalTo: host.topAnchor, constant: 44),
@@ -881,7 +892,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             && new.favorites.contains { $0.id == old.selected || $0.id == new.selected }
         if old.favorites != new.favorites || favoriteSelectionChanged || oldStyle != newStyle || favoritesGrid.arrangedSubviews.isEmpty != new.favorites.isEmpty {
             favoritesGrid.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            let favs = Array(new.favorites.prefix(12))
+            let favs = new.favorites   // every favorite: a 13th used to vanish with no way to reach it
             // Six bare icons to a row; a short last row keeps tile size (spacers fill).
             let perRow = 6
             for start in stride(from: 0, to: favs.count, by: perRow) {
@@ -930,6 +941,18 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let oldRows = rows
         rows = items
         table.rowHeight = newStyle.rowHeight
+        // A tab picked from the palette or ⌘1–9 can sit far below the fold; bring it into view. Once after
+        // row heights settle, and again when a new row has finished sliding in (the list is too short until then).
+        if old.selected != new.selected, let row = items.firstIndex(where: {
+            switch $0 { case .tab(let r, _), .child(let r, _): return r.id == new.selected; default: return false }
+        }) {
+            for delay in [0, 0.3] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.page.selected == new.selected, row < self.table.numberOfRows else { return }
+                    self.table.scrollRowToVisible(row)
+                }
+            }
+        }
         let oldKeys = oldRows.map(\.key), newKeys = items.map(\.key)
         if oldKeys == newKeys, oldStyle == newStyle {
             // Same rows: touch only the ones whose content or highlight changed, and update their
@@ -1570,7 +1593,6 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     }
 
     @objc private func closeClicked() { onClose?() }
-
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
@@ -2247,9 +2269,12 @@ public extension NSImage {
 enum TabPreview {
     private static var popover: NSPopover?
     private static var pending: DispatchWorkItem?
+    private static var watchdog: Timer?
 
     static func hover(_ id: TabID?, from view: NSView, title: String, image: @escaping (TabID) -> NSImage?) {
         pending?.cancel()
+        watchdog?.invalidate()
+        watchdog = nil
         popover?.close()
         popover = nil
         guard let id else { return }
@@ -2270,6 +2295,14 @@ enum TabPreview {
             p.animates = !Tokens.Motion.reduceMotion
             p.show(relativeTo: view.bounds, of: view, preferredEdge: .maxX)
             popover = p
+            // The row's mouse-exit can be lost (row reloaded or scrolled away, app switched): close once the pointer is off it.
+            watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak view] _ in
+                MainActor.assumeIsolated {
+                    guard let view, let window = view.window, window.isVisible, NSApp.isActive,
+                          window.convertToScreen(view.convert(view.bounds, to: nil)).contains(NSEvent.mouseLocation)
+                    else { hover(nil, from: NSView(), title: "") { _ in nil }; return }
+                }
+            }
         }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)

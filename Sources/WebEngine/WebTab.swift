@@ -258,17 +258,22 @@ public final class WebTab: NSObject {
         guard view.fullscreenState == .notInFullscreen else { return }
         // Back in the card: a one-point resize makes WebKit repaint every tile, in case a layer came back blank.
         DispatchQueue.main.async { [weak view] in
-            guard let view, view.superview != nil else { return }
-            view.setFrameSize(NSSize(width: max(view.frame.width - 1, 0), height: view.frame.height))
-            view.superview?.needsLayout = true   // constraints put it back next pass
+            guard let view, let parent = view.superview else { return }
+            view.setFrameSize(NSSize(width: max(parent.bounds.width - 1, 0), height: parent.bounds.height))
+            DispatchQueue.main.async { [weak view] in
+                guard let view, view.superview === parent else { return }
+                view.frame = parent.bounds
+            }
         }
     }
 
-    /// Asks WebKit whether media is playing; called before hibernation decisions.
-    public func refreshMediaState() async {
+    /// Whether the tab is making sound, read from WebKit's UI-process state: unlike
+    /// `requestMediaPlaybackState`, it doesn't wake a suspended page every pass.
+    /// Catches players the page script can't see (DRM, Web Audio).
+    public func refreshMediaState() {
         guard let view = webView else { return }
-        let state = await view.requestMediaPlaybackState()
-        if state == .playing { activity.insert(.playingMedia) } else { activity.remove(.playingMedia) }
+        let audible = view.responds(to: NSSelectorFromString("_isPlayingAudio")) && (view.value(forKey: "_isPlayingAudio") as? Bool ?? false)
+        if audible || mediaState == .playing { activity.insert(.playingMedia) } else { activity.remove(.playingMedia) }
     }
 
     func setFormDirty(_ dirty: Bool) {
@@ -307,8 +312,17 @@ public struct ReaderArticle: Sendable {
 // MARK: - Navigation
 
 extension WebTab: WKNavigationDelegate {
+    /// Schemes WebKit loads itself; anything else belongs to another app.
+    static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript", "webkit-extension", "safari-web-extension"]
+
     public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let modifiers = action.modifierFlags
+        // App links (claude://, zoommtg://, mailto:, …): WebKit can't load them, so hand them to macOS,
+        // but only right after a click or keypress, so a page can't launch apps on its own.
+        if let url = action.request.url, let scheme = url.scheme?.lowercased(), !Self.webSchemes.contains(scheme) {
+            if action.navigationType == .linkActivated || UserInput.isRecent(10) { NSWorkspace.shared.open(url) }
+            return (.cancel, preferences)
+        }
         // ⌘-click or middle-click: open in a new tab (background unless ⇧).
         if action.navigationType == .linkActivated, modifiers.contains(.command) || action.buttonNumber == 2 {
             _ = delegate?.webTab(self, openInNewTab: action.request, background: !modifiers.contains(.shift), configuration: nil)
@@ -324,10 +338,17 @@ extension WebTab: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         if action.shouldPerformDownload { return (.download, preferences) }
+        if action.targetFrame?.isMainFrame == true, let url = action.request.url, let fixed = SiteQuirks.redirect(for: url) {
+            webView.load(URLRequest(url: fixed))
+            return (.cancel, preferences)
+        }
         // Site quirks: a different user agent for the few sites that need one.
         if action.targetFrame?.isMainFrame == true {
             let wanted = SiteQuirks.userAgent(for: action.request.url?.host())
             if webView.customUserAgent != (wanted ?? "") { webView.customUserAgent = wanted }
+            // HTTPS-only is for http:// links. On an https:// load WebKit's fallback still fires on any failure
+            // (a mistyped domain, a firewall's certificate) and calls it "doesn't support HTTPS"; show our page instead.
+            if action.request.url?.scheme == "https" { preferences.preferredHTTPSNavigationPolicy = .keepAsRequested }
         }
         return (.allow, preferences)
     }
@@ -364,6 +385,7 @@ extension WebTab: WKNavigationDelegate {
         if errorPagePending { errorPagePending = false; return }   // no cosmetics, no history entry
         failedURL = nil
         setFormDirty(false)   // a new page has no typing yet
+        activity.remove(.sessionState)   // re-reported when the new page leaves the screen
         committedSinceWake = committedSinceWake ?? Date()
         if let host = webView.url?.host() {
             injectCosmetics(host: host)
@@ -427,6 +449,15 @@ extension WebTab: WKUIDelegate {
         alert.addButton(withTitle: "Allow")
         alert.addButton(withTitle: "Don't Allow")
         alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
+    }
+
+    /// WebKit SPI: `window.print()` lands here; unanswered, the page's Print button does nothing.
+    /// Prints the calling frame (Google Docs prints a PDF from a hidden iframe). The page waits on the handler.
+    @objc(_webView:printFrame:pdfFirstPageSize:completionHandler:)
+    func _webView(_ webView: WKWebView, printFrame frame: AnyObject, pdfFirstPageSize: CGSize, completionHandler: @escaping () -> Void) {
+        guard let window = webView.window, window.attachedSheet == nil else { completionHandler(); return }
+        webView.vanePrintOperation(frame: frame).runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        completionHandler()
     }
 
     public func webViewDidClose(_ webView: WKWebView) {
@@ -503,6 +534,7 @@ extension WebTab {
         if body["type"] as? String == "media" {
             let state = body["state"] as? String
             if state == "playing" { activity.insert(.playingMedia) } else { activity.remove(.playingMedia) }
+            if state == "paused" { activity.insert(.pausedMedia) } else { activity.remove(.pausedMedia) }
             mediaState = state == "playing" ? .playing : state == "paused" ? .paused : .none
             hasVideo = (body["kind"] as? String) == "video"
             if let t = body["title"] as? String, !t.isEmpty { mediaTitle = t }
@@ -515,6 +547,7 @@ extension WebTab {
             delegate?.webTabDidChange(self)
             return
         }
+        if body["type"] as? String == "session" { activity.insert(.sessionState) }
         if body["type"] as? String == "formDirty" { setFormDirty(body["dirty"] as? Bool ?? false) }
         delegate?.webTab(self, autofillMessage: body)
     }
@@ -583,8 +616,11 @@ public enum LoadFailure {
         case NSURLErrorNotConnectedToInternet: return ("You're offline", "Check your Wi-Fi or network connection, then try again.")
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return ("Can't find this site", "The address may be mistyped, or the site's name couldn't be looked up.")
         case NSURLErrorTimedOut: return ("The site took too long to respond", "It may be busy or down. Try again in a moment.")
-        case NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorBadURL:
+        case NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost:
             return ("Couldn't connect to this site", "The site didn't answer, or the connection was dropped. It may be down, or blocked on this network.")
+        // BadURL: the DoH proxy couldn't resolve or reach the host; WebKit hides which, and a typo is the usual cause.
+        case NSURLErrorBadURL:
+            return ("Can't reach this site", "Check the address for typos. Otherwise the site may be down, or blocked on this network.")
         case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
              NSURLErrorServerCertificateNotYetValid, NSURLErrorSecureConnectionFailed:
             return ("This connection isn't secure", "Vane couldn't verify the site's identity, so it didn't load the page.")
@@ -627,14 +663,16 @@ enum StorageAccess {
     /// Registrable domains run by one organization. A frame from one asking for
     /// storage access under another is first-party in all but name.
     static let organizations: [Set<String>] = [
-        ["google.com", "googleusercontent.com", "gstatic.com", "youtube.com", "googleapis.com", "withgoogle.com"],
+        ["google.com", "googleusercontent.com", "gstatic.com", "youtube.com", "googleapis.com", "withgoogle.com", "usercontent.goog"],
         ["collegeboard.org", "collegeboard.com"],
         ["microsoft.com", "live.com", "office.com", "sharepoint.com", "microsoftonline.com"],
     ]
 
     static func sameOrganization(_ a: String, _ b: String) -> Bool {
         let a = a.lowercased(), b = b.lowercased()
-        return a == b || organizations.contains { $0.contains(a) && $0.contains(b) }
+        // Suffix match: *.usercontent.goog is a public suffix, so WebKit hands us "x.scf.usercontent.goog".
+        let owns = { (org: Set<String>, d: String) in org.contains { d == $0 || d.hasSuffix("." + $0) } }
+        return a == b || organizations.contains { owns($0, a) && owns($0, b) }
     }
 }
 
@@ -652,4 +690,25 @@ enum UserInput {
     }
 
     static func isRecent(_ seconds: TimeInterval) -> Bool { Date().timeIntervalSince(last) < seconds }
+}
+
+extension WKWebView {
+    /// Paginated output through WebKit's print path; with a URL it saves a PDF instead of showing the print panel.
+    public func vanePrintOperation(frame: AnyObject? = nil, saveTo url: URL? = nil) -> NSPrintOperation {
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isVerticallyCentered = false
+        if let url {
+            info.jobDisposition = .save
+            info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
+        }
+        let frameSel = NSSelectorFromString("_printOperationWithPrintInfo:forFrame:")
+        let op = (frame != nil && responds(to: frameSel) ? perform(frameSel, with: info, with: frame)?.takeUnretainedValue() as? NSPrintOperation : nil)
+            ?? printOperation(with: info)
+        op.showsPrintPanel = url == nil
+        op.showsProgressPanel = true
+        op.view?.frame = bounds   // WebKit prints blank pages without a frame
+        return op
+    }
 }

@@ -73,7 +73,7 @@ enum CredentialBanner {
             stack.trailingAnchor.constraint(equalTo: banner.trailingAnchor),
             stack.topAnchor.constraint(equalTo: banner.topAnchor),
             stack.bottomAnchor.constraint(equalTo: banner.bottomAnchor),
-            banner.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
+            banner.topAnchor.constraint(equalTo: content.topAnchor, constant: 44),   // below the address pill, which 18 pt covered
             banner.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
             banner.widthAnchor.constraint(lessThanOrEqualToConstant: 680),
         ])

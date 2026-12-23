@@ -32,12 +32,28 @@ enum Farbling {
         (() => {
           'use strict';
           // Sites the user switched protection off for (matched on the top page's host).
-          const topHost = (location.ancestorOrigins && location.ancestorOrigins.length) ? new URL(location.ancestorOrigins[location.ancestorOrigins.length - 1]).hostname : location.hostname;
+          // Google's sandboxed renderers (NotebookLM apps, Translate) hand their content over in a timed handshake; stay out.
+          if (location.hostname.endsWith('.usercontent.goog') || /^notebook(lm)?\\.google\\.com$/.test(location.hostname)) return;
+          const top = (location.ancestorOrigins && location.ancestorOrigins.length) ? location.ancestorOrigins[location.ancestorOrigins.length - 1] : location.origin;
+          const topHost = (() => { try { return new URL(top).hostname; } catch (_) { return location.hostname; } })();
           if (\(exemptJSON).some(h => topHost === h || topHost.endsWith('.' + h))) return;
           const seed = \(seed) ^ [...location.hostname.split('.').slice(-2).join('.')].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
           let s = seed >>> 0;
           const rand = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
-          const define = (obj, prop, value) => { try { Object.defineProperty(obj, prop, { get: () => value, configurable: true }); } catch (_) {} };
+          // Anti-bot checks (bank sign-ins, Cloudflare, ticket sites) call toString() on built-ins
+          // and block the visit when one isn't "[native code]": every replacement reports its original.
+          const natives = new WeakMap();
+          const fnToString = Function.prototype.toString;
+          const asNative = (fn, orig) => { natives.set(fn, orig); return fn; };
+          Function.prototype.toString = asNative(function toString() { return fnToString.call(natives.get(this) || this); }, fnToString);
+          const define = (obj, prop, value) => {
+            try {
+              const d = Object.getOwnPropertyDescriptor(obj, prop);
+              const get = asNative({ get [prop]() { return value; } }.__lookupGetter__(prop), d && d.get);
+              if (!d || !d.get) natives.delete(get);
+              Object.defineProperty(obj, prop, { get, configurable: true, enumerable: d ? d.enumerable : true });
+            } catch (_) {}
+          };
 
           // Normalize high-entropy hardware hints to common values.
           define(Navigator.prototype, 'hardwareConcurrency', 8);
@@ -80,7 +96,10 @@ enum Farbling {
           };
           CanvasRenderingContext2D.prototype.getImageData = function (x, y, w, h) {
             const img = origGetImageData.call(this, x, y, w, h);
-            if (small(img.width, img.height)) farble(img.data);
+            // Fingerprinters read the whole canvas. Partial reads are hit-testing (Konva, maps,
+            // games, colour pickers) that compare exact colours, so they stay exact.
+            const c = this.canvas;
+            if (small(img.width, img.height) && img.width === c.width && img.height === c.height) farble(img.data);
             return img;
           };
           HTMLCanvasElement.prototype.toDataURL = function (...a) {
@@ -93,6 +112,10 @@ enum Farbling {
             try { copy = noisyCopy(this); } catch (_) {}
             return origToBlob.apply(copy || this, a);
           };
+          natives.set(HTMLCanvasElement.prototype.getContext, origGetContext);
+          natives.set(CanvasRenderingContext2D.prototype.getImageData, origGetImageData);
+          natives.set(HTMLCanvasElement.prototype.toDataURL, origToDataURL);
+          natives.set(HTMLCanvasElement.prototype.toBlob, origToBlob);
 
           // WebGL: report a generic renderer.
           for (const Ctx of [self.WebGLRenderingContext, self.WebGL2RenderingContext]) {
@@ -103,6 +126,7 @@ enum Farbling {
               if (p === 0x9246) return 'Apple GPU';       // UNMASKED_RENDERER_WEBGL
               return orig.call(this, p);
             };
+            natives.set(Ctx.prototype.getParameter, orig);
           }
 
           // Audio: tiny seeded offset on analysis read-outs.
@@ -120,6 +144,7 @@ enum Farbling {
               for (let i = 0; i < data.length; i += 997) data[i] += (rand() - 0.5) * 1e-7;
               return data;
             };
+            natives.set(AudioBuffer.prototype.getChannelData, orig);
           }
         })();
         """
@@ -183,9 +208,15 @@ enum MediaScript {
       document.addEventListener('input', (e) => {
         const t = e.target;
         if (!e.isTrusted || !t) return;
-        if (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(checkbox|radio|range|color|file|submit|button|search|password)$/i.test(t.type || ''))) mark(true);
+        if (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(range|color|file|submit|button|search|password)$/i.test(t.type || ''))) mark(true);
       }, true);
       document.addEventListener('submit', () => mark(false), true);
+      // A page keeping state in sessionStorage (sign-in tokens, quiz progress) loses it if the
+      // tab sleeps and reloads, so say so when the tab leaves the screen.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'hidden') return;
+        try { if (sessionStorage.length > 0) h.postMessage({ type: 'session' }); } catch (_) {}
+      }, true);
     })();
     """
 
@@ -333,5 +364,17 @@ enum SiteQuirks {
 
     static func userAgent(for host: String?) -> String? {
         host.flatMap { userAgents[$0] }
+    }
+
+    /// College Board: myap.collegeboard.org/login sends a signed-in student straight back to
+    /// apstudents (the "Sign in to AP Classroom" loop) unless `DURL` names AP Classroom, the one
+    /// destination myap's own allowlist accepts. myap reads `DURL` raw to the end of the query,
+    /// so it goes last and unencoded.
+    static func redirect(for url: URL) -> URL? {
+        guard url.host()?.lowercased() == "myap.collegeboard.org", url.path == "/login" else { return nil }
+        let query = url.query(percentEncoded: true) ?? ""
+        guard !query.contains("DURL=") else { return nil }
+        let dest = "DURL=https://apclassroom.collegeboard.org/"
+        return URL(string: "https://myap.collegeboard.org/login?" + (query.isEmpty ? dest : query + "&" + dest))
     }
 }

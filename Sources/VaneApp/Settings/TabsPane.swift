@@ -17,6 +17,17 @@ struct TabsPane: View {
                 }
             }
             .frame(maxWidth: 360)
+            if !model.tabsOnTop {
+                HStack {
+                    Text("Sidebar position").font(.system(size: 13))
+                    Spacer()
+                    Picker("Sidebar position", selection: $model.sidebarOnRight) {
+                        Text("Left").tag(false); Text("Right").tag(true)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).fixedSize()
+                }
+                .frame(maxWidth: 360)
+            }
         }
 
         HStack(alignment: .top, spacing: 16) {

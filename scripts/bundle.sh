@@ -51,6 +51,10 @@ fi
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 [ -f Resources/launch.m4a ] && cp Resources/launch.m4a "$APP/Contents/Resources/"
 
-quiet codesign --force --sign - --entitlements Resources/Vane.entitlements --options runtime "$APP"
+# Sign with a real certificate when there is one: its designated requirement stays the same
+# across builds, so Keychain access (the Vane Pass vault key) is approved once, not per build.
+# Ad-hoc signatures pin to the cdhash, which changes every build. VANE_SIGN_IDENTITY overrides.
+IDENTITY="${VANE_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}')}"
+quiet codesign --force --sign "${IDENTITY:--}" --timestamp=none --entitlements Resources/Vane.entitlements --options runtime "$APP"
 echo "$stamp" > "$STAMP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"

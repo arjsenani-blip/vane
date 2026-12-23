@@ -16,7 +16,7 @@ final class AppServices {
     let sessionStore = SessionStore(directory: AppPaths.support)
     let history: HistoryStore?
     let engine: PaletteEngine
-    let passwords = PasswordStore()
+    let passwords = PasswordStore(vaultURL: AppPaths.support.appendingPathComponent("Vane Pass.kdbx"))
     lazy var credentials = CredentialsCoordinator(store: passwords)
     let blocking = BlockingAdapter()
     let extensions = ExtensionHost()
@@ -89,6 +89,10 @@ final class AppServices {
         if privacy.blockContent { await blocking.start() }
         do {
             dnsProxy.onSystemDNSFallback { [weak self] in
+                // At most once a week: on a network that always blocks DoH it otherwise covers the page every launch.
+                let key = "dnsFallbackNoticeShownAt", d = UserDefaults.standard
+                guard Date().timeIntervalSince1970 - d.double(forKey: key) > 7 * 86400 else { return }
+                d.set(Date().timeIntervalSince1970, forKey: key)
                 CredentialBanner.show(in: self?.frontController?.window, symbol: "exclamationmark.shield",
                                       text: "This network blocks private DNS, so Vane is using the network's DNS for now.",
                                       primary: "OK", secondary: "Details", timeout: 15, primaryAction: {},
@@ -111,7 +115,6 @@ final class AppServices {
         wireExtensions()
         await extensions.loadInstalled()
         runtime.startHibernation()
-        PowerMonitor.shared.onChange = { [weak self] save in self?.runtime.onBattery = save }
         PowerMonitor.shared.start()
         announceArchived(store.runArchive())
         Task { try? await engine.refreshHistoryCache() }
@@ -152,6 +155,10 @@ final class AppServices {
             window.setFrame(NSRect(origin: origin, size: size), display: false)
         }
         controllers.append(c)
+        // Dev harness runs beside someone using the Mac: keep the window off every screen.
+        if AppPaths.isDev, ProcessInfo.processInfo.environment["VANE_OFFSCREEN"] == "1", let w = c.window {
+            w.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+        }
         c.showWindow(nil)
         if c.windowSpace.allTabs.isEmpty { c.openPalette(.newTab) }
     }

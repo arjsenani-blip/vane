@@ -155,7 +155,7 @@ import Testing
     }
 
     @Test func sleepsIdleTodayTabs() {
-        let idle = tab(45), fresh = tab(5)
+        let idle = tab(150), fresh = tab(45)
         let out = HibernationPolicy.balanced.tabsToSleep([idle, fresh], foreground: [], pressure: .normal, now: now)
         #expect(out == [idle.id])
     }
@@ -173,8 +173,8 @@ import Testing
     }
 
     @Test func groupedTabsSleepLikeToday() {
-        let grouped = tab(90, tier: .pinned)
-        let loosePinned = tab(90, tier: .pinned)
+        let grouped = tab(150, tier: .pinned)
+        let loosePinned = tab(150, tier: .pinned)
         let out = HibernationPolicy.balanced.tabsToSleep([grouped, loosePinned], foreground: [], grouped: [grouped.id], pressure: .normal, now: now)
         #expect(out == [grouped.id])
     }
@@ -188,25 +188,34 @@ import Testing
         #expect(critical.first == t10.id) // least recently used first
     }
 
-    @Test func batteryPolicySleepsSoonerAndKeepsFewerLive() {
-        let t15 = tab(15), t5 = tab(5)
-        let battery = HibernationPolicy.balanced.onBattery()
-        #expect(HibernationPolicy.balanced.tabsToSleep([t15], foreground: [], pressure: .normal, now: now).isEmpty)
-        #expect(battery.tabsToSleep([t15, t5], foreground: [], pressure: .normal, now: now) == [t15.id])
-        let six = (0..<6).map { tab(Double($0)) }
-        #expect(battery.tabsToSleep(six, foreground: [], pressure: .normal, now: now).count == 2)
-        // A shorter user setting is kept, never lengthened.
-        var short = HibernationPolicy.balanced; short.idleTimeout = 2 * 60
-        #expect(short.onBattery().idleTimeout == 2 * 60)
+    @Test func sleepsLateAndKeepsAtLeastTwelveLive() {
+        #expect(HibernationPolicy.balanced.idleTimeout == 2 * 60 * 60)
+        #expect(HibernationPolicy.balanced.maxLiveBackgroundTabs >= 12)
+        let hour = tab(60)
+        #expect(HibernationPolicy.balanced.tabsToSleep([hour], foreground: [], pressure: .normal, now: now).isEmpty)
     }
 
     @Test func capsLiveBackgroundTabs() {
         var policy = HibernationPolicy.balanced
         policy.maxLiveBackgroundTabs = 3
-        let tabs = (0..<6).map { tab(Double($0)) }   // all fresh, none past timeout
+        let tabs = (6..<12).map { tab(Double($0)) }   // past the cap grace, none past timeout
         let out = policy.tabsToSleep(tabs, foreground: [], pressure: .normal, now: now)
         #expect(out.count == 3)
         #expect(Set(out) == Set(tabs.suffix(3).map(\.id)))  // the oldest three
+    }
+
+    @Test func capSparesTabsUsedInTheLastFewMinutes() {
+        var policy = HibernationPolicy.balanced
+        policy.maxLiveBackgroundTabs = 1
+        let recent = tab(1), recent2 = tab(2), old = tab(8)
+        #expect(policy.tabsToSleep([recent, recent2, old], foreground: [], pressure: .normal, now: now) == [old.id])
+    }
+
+    @Test func pausedMediaAndSessionStateSleepOnlyUnderPressure() {
+        let paused = tab(90, activity: .pausedMedia), session = tab(90, activity: .sessionState)
+        #expect(HibernationPolicy.balanced.tabsToSleep([paused, session], foreground: [], pressure: .normal, now: now).isEmpty)
+        #expect(Set(HibernationPolicy.balanced.tabsToSleep([paused, session], foreground: [], pressure: .warning, now: now)) == [paused.id, session.id])
+        #expect(HibernationPolicy.balanced.tabsToSleep([tab(90, activity: [.pausedMedia, .unsavedForm])], foreground: [], pressure: .warning, now: now).isEmpty)
     }
 }
 

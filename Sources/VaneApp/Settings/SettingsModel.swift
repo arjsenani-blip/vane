@@ -15,7 +15,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .spaces: "Spaces"
         case .privacy: "Privacy & Security"
         case .tabs: "Search & Tabs"
-        case .passwords: "Passwords"
+        case .passwords: "Vane Pass"
         case .extensions: "Extensions"
         case .downloads: "Downloads"
         case .about: "About"
@@ -71,6 +71,7 @@ final class SettingsModel {
 
     // Tabs
     var tabsOnTop: Bool { didSet { if tabsOnTop != oldValue { services.forEachController { $0.tabsOnTop = tabsOnTop } } } }
+    var sidebarOnRight: Bool { didSet { if sidebarOnRight != oldValue { services.forEachController { $0.sidebarOnRight = sidebarOnRight } } } }
     var archiveHours: Double { didSet { services.store.setArchiveInterval(archiveHours * 3600) } }
     var sleepMinutes: Double {
         didSet {
@@ -103,6 +104,7 @@ final class SettingsModel {
         httpsOnly = p.httpsOnly
         resolver = services.dnsProxy.resolver
         tabsOnTop = UserDefaults.standard.bool(forKey: "tabsOnTop")
+        sidebarOnRight = UserDefaults.standard.bool(forKey: "sidebarOnRight")
         archiveHours = services.store.currentSpace.archiveAfter / 3600
         sleepMinutes = services.runtime.hibernation.idleTimeout / 60
         selectedSpaceID = services.store.currentSpaceID

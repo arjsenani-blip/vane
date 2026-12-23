@@ -67,6 +67,12 @@ public struct TabActivity: OptionSet, Codable, Sendable, Hashable {
     public static let unsavedForm = TabActivity(rawValue: 1 << 2)
     public static let downloading = TabActivity(rawValue: 1 << 3)
     public static let visibleInSplit = TabActivity(rawValue: 1 << 4)
+    /// Media paused mid-way (music between songs, a paused podcast): sleeps only under memory pressure.
+    public static let pausedMedia = TabActivity(rawValue: 1 << 5)
+    /// The page keeps state in sessionStorage that a reload would lose: sleeps only under memory pressure.
+    public static let sessionState = TabActivity(rawValue: 1 << 6)
+    /// Kinds that only hold off sleep while memory pressure is normal.
+    public static let soft: TabActivity = [.pausedMedia, .sessionState]
 }
 
 /// A browsing identity: one persistent `WKWebsiteDataStore` (cookies, storage, cache).
