@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="Vane 1.1 for macOS. Browse lighter. Vertical tabs, spaces and a command palette. Native, private, 40 MB idle." src="docs/marketing/hero.png">
+  <img alt="Vane 1.2 for macOS. Browse lighter. Vertical tabs, spaces and a command palette. Native, private, 40 MB idle." src="docs/marketing/hero.png">
 </p>
 
 <h1 align="center">Vane</h1>
@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img alt="New in 1.1: passkeys with Touch ID, strong password suggestions and Apple Passwords import, automatic updates, a Desmos graphing calculator in a split, and folder emoji" src="docs/marketing/new.png">
+  <img alt="New in 1.2: a see-through glass window, the Vane Pass password vault with Touch ID, tabs that sort themselves into folders, trails that show which page a link came from, and hand-made motion" src="docs/marketing/new.png">
 </p>
 
 <p align="center">
@@ -68,7 +68,7 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 | Spaces with separate cookies and logins | ✅ | httpbin: a cookie set in one space is absent in another |
 | Two-finger swipe between spaces: live pages, velocity-matched spring, gradient cross-fade | ✅ | 0 dropped frames at 120 Hz; <0.5 ms main-thread per frame (`--swipe-benchmark`) |
 | Per-space gradient themes with grain, 10 presets, automatic light/dark text | ✅ | Light and dark screenshots |
-| Arc-style folders in Pinned (inline rename, emoji, collapse, drag in, context menu) | ✅ | Tests + screenshot |
+| Folders in Pinned (inline rename, line icons, collapse, drag in, context menu) | ✅ | Tests + screenshot |
 | Graphing calculator: ⌘K → "desmos" opens Desmos in a split beside the page | ✅ | Plotted y=x² in a split next to Hacker News |
 | Settings dashboard (Appearance live preview, Spaces gradient editor, Privacy, Tabs, Passwords, Extensions, Downloads) | ✅ | All panes rendered in light and dark |
 | Vertical sidebar or Tabs on Top (View menu, ⌘K, or Settings) | ✅ | Screenshot |
@@ -78,7 +78,9 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 | Private windows (own space, non-persistent, never saved, reopened or listed elsewhere) | ✅ | `--private-test` |
 | Reader mode (Readability + DOMPurify, script-free view with CSP) | ✅ | Screenshot |
 | Find on page, downloads, session restore, archive of stale tabs | ✅ | |
-| Password manager (Keychain), CSV import/export from Passwords, Safari, Chrome | ✅ | Real-Keychain round trip |
+| Vane Pass: encrypted KeePass (KDBX 4) vault, Touch ID to fill, show or copy, CSV import/export from Passwords, Safari, Chrome | ✅ | Vault, unlock and fill tests |
+| Trails (links line up under their source tab) and automatic folders by subject | ✅ | Tests + screenshots |
+| Glass window frame; solid with Reduce Transparency, Increase Contrast or in full screen | ✅ | Light and dark screenshots |
 | Autofill banner (fill / save / update) | ✅ | Live login form: detected, submitted, offered to save in < 1 ms |
 | Strong password suggestions on sign-up forms; guided import from Apple Passwords | ✅ | Banner offered and filled password + confirm |
 | Passkeys with Touch ID (Vane's own authenticator, ES256) | ✅ | webauthn.io: created a passkey after Touch ID |
@@ -91,7 +93,7 @@ Measured with the same 5 sites open (`docs/benchmarks.md`):
 ## Apple Passwords: what's possible
 
 - **Passkeys:** Vane has its own passkey authenticator: sites can create and use passkeys after Touch ID, stored on this Mac. Passkeys already in iCloud Keychain or on your phone work once Apple grants the `com.apple.developer.web-browser.public-key-credential` entitlement. Only the Account Holder of a paid Apple Developer organization can request it, at https://developer.apple.com/contact/request/macos-browsers-passkeys/. After approval, sign with Developer ID plus the provisioning profile, and WebKit handles WebAuthn natively. The Settings window shows the current status.
-- **Saved iCloud Keychain passwords:** Apple offers no API for third-party browsers to read or write them. Chrome and Arc only get them through Apple's extension, which Apple allow-lists per browser. Vane keeps its own passwords in the macOS Keychain instead, and imports them from the Passwords app (File → Import Passwords).
+- **Saved iCloud Keychain passwords:** Apple offers no API for third-party browsers to read or write them. Chrome and Arc only get them through Apple's extension, which Apple allow-lists per browser. Vane keeps its own passwords in an encrypted vault on this Mac instead (the key is in the macOS Keychain), and imports them from the Passwords app (File → Import Passwords).
 - **Verification codes from Messages and Mail:** macOS fills these system-wide. This hasn't been checked on a live site yet.
 
 ## How it was built

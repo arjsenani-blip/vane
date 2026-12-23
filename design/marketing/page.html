@@ -20,11 +20,6 @@
 
   .stage { position: relative; width: 1300px; margin: 70px auto 0; }
   .stage .shot { margin: 0; }
-  .lens { position: absolute; left: -70px; top: -10px; width: 440px; height: 450px; border-radius: 26px; z-index: 2;
-    background: url(themed.png) no-repeat 0 0 / 2060px auto; box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 0 0 8px rgba(255,255,255,.06), 0 40px 90px rgba(0,0,0,.65), 0 0 120px rgba(167,139,250,.45); }
-  .callout { position: absolute; z-index: 3; display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 600; color: #fff; white-space: nowrap; }
-  .callout::before { content: ""; width: 54px; height: 2px; background: linear-gradient(90deg, rgba(255,255,255,.9), rgba(255,255,255,.2)); }
-  .callout span { padding: 9px 18px; border-radius: 999px; background: rgba(20,14,30,.72); box-shadow: 0 0 0 1px rgba(255,255,255,.22); backdrop-filter: blur(12px); }
 
   /* stats */
   #stats { padding: 110px 120px 120px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; text-align: left; }
@@ -40,7 +35,7 @@
   .tile .pic img { display: block; width: 100%; }
   .w3 { grid-column: span 3; } .w2 { grid-column: span 2; } .w6 { grid-column: span 6; } .w4 { grid-column: span 4; }
   .tall .pic { height: 470px; } .w6 .pic { height: 640px; } .w6 .pic img { height: 100%; object-fit: cover; object-position: left top; } .tall .pic img { height: 100%; object-fit: cover; object-position: left top; }
-  .w6 .pic.combo { position: relative; height: auto; } .w6 .combo img { height: auto; } .combo::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,255,.12); } .combo .pal { position: absolute; inset: 0; z-index: 1; clip-path: inset(21.8% 26.25% 42.2% 26.25% round 14px); filter: drop-shadow(0 20px 40px rgba(0,0,0,.25)); }
+  .w6 .pic.combo { position: relative; height: auto; } .w6 .combo img { height: auto; } .combo::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,255,.12); } .combo .pal { position: absolute; inset: 0; z-index: 1; clip-path: inset(21.9% 26.2% 20.6% 26.2% round 14px); filter: drop-shadow(0 20px 40px rgba(0,0,0,.25)); }
   .small { padding-bottom: 48px; }
   .small .big { font-size: 56px; font-weight: 700; letter-spacing: -.04em; margin-top: 18px; }
   .keys { display: flex; gap: 12px; margin-top: 30px; }
@@ -50,7 +45,7 @@
   .speed { background: radial-gradient(120% 90% at 0% 100%, rgba(59,130,246,.35), transparent 60%), #161617; }
   .tick { display: flex; flex-direction: column; gap: 14px; margin-top: 26px; font-size: 24px; font-weight: 600; }
   .tick div::before { content: "✓"; color: #34d399; margin-right: 14px; }
-  /* new in 1.1 */
+  /* new in 1.2 */
   #new { padding: 100px 60px 60px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 24px; }
   #new h2 { grid-column: span 6; font-size: 72px; font-weight: 700; letter-spacing: -.04em; margin: 0 0 20px 12px; }
   .pk { background: radial-gradient(120% 90% at 100% 0%, rgba(167,139,250,.38), transparent 60%), #161617; }
@@ -59,16 +54,11 @@
 </style></head>
 <body>
 <section id="hero">
-  <div class="eyebrow">Vane 1.1 · for macOS</div>
+  <div class="eyebrow">Vane 1.2 · for macOS</div>
   <h1>Browse <span class="grad">lighter.</span></h1>
   <div class="sub">Vertical tabs, spaces and a command palette. <span>Native, private, 40&nbsp;MB idle.</span></div>
   <div class="stage">
     <div class="shot"><img src="themed.png"></div>
-    <div class="lens"></div>
-    <div class="callout" style="left:370px;top:29px"><span>Spaces</span></div>
-    <div class="callout" style="left:370px;top:84px"><span>Favorites</span></div>
-    <div class="callout" style="left:370px;top:169px"><span>Folders</span></div>
-    <div class="callout" style="left:370px;top:359px"><span>Vertical tabs</span></div>
   </div>
 </section>
 
@@ -80,7 +70,7 @@
 </section>
 
 <section id="bento">
-  <div class="tile w6"><h3>Everything, one keystroke away.</h3><p>⌘K searches open tabs, history, favorites and commands with an fzf-grade fuzzy matcher: 20,000 candidates in under 6&nbsp;ms.</p><div class="pic combo"><img src="themed.png"><img class="pal" src="palette.png"></div></div>
+  <div class="tile w6"><h3>Everything, one keystroke away.</h3><p>⌘T finds any tab, page or favorite and ⌘K runs any command, with an fzf-grade fuzzy matcher: 20,000 candidates in under 6&nbsp;ms.</p><div class="pic combo"><img src="themed.png"><img class="pal" src="palette.png"></div></div>
   <div class="tile w3 tall"><h3>Just the words.</h3><p>Reader mode strips a page to a calm, script-free view.</p><div class="pic"><img src="reader.png"></div></div>
   <div class="tile w3 tall"><h3>Lights out.</h3><p>A dark chrome that follows your Mac, with full respect for Reduce Motion and Increase Contrast.</p><div class="pic"><img src="dark.png"></div></div>
   <div class="tile w2 small privacy"><h3>Private by default.</h3><div class="tick"><div>119,970 blocking rules</div><div>Fingerprint noise</div><div>Tracking params stripped</div><div>Encrypted DNS</div></div></div>
@@ -88,11 +78,11 @@
   <div class="tile w2 small"><h3>Swipe between spaces.</h3><p>Two fingers on the trackpad. Each space keeps its own cookies and logins.</p><div class="big">120 Hz</div><p>0 dropped frames, live pages.</p></div>
 </section>
 <section id="new">
-  <h2>New in <span class="grad">1.1.</span></h2>
-  <div class="tile w2 small pk"><h3>Passkeys, built in.</h3><p>Create a passkey and sign in with Touch ID. Vane's own authenticator keeps it on your Mac.</p><div class="big">Touch ID</div></div>
-  <div class="tile w2 small privacy"><h3>Strong passwords.</h3><p>Sign-up forms get a generated password in one click.</p><div class="tick"><div>Strong password suggestions</div><div>Apple Passwords import</div><div>Smarter fill and save</div></div></div>
-  <div class="tile w2 small upd"><h3>Updates itself.</h3><p>Vane checks for a new release once a day and installs it in place.</p><div class="big">Always current</div></div>
-  <div class="tile w4 small calc"><h3>A graphing calculator, beside your page.</h3><p>Press ⌘K, type desmos, and the Desmos graphing calculator opens in a split next to what you're reading.</p><div class="keys"><div class="key">⌘</div><div class="key">K</div><div class="key">desmos</div></div></div>
-  <div class="tile w2 small"><h3>Folders, your way.</h3><p>Rename any folder and give it an emoji.</p><div class="big">📚 🎬 💼</div></div>
+  <h2>New in <span class="grad">1.2.</span></h2>
+  <div class="tile w2 small pk"><h3>A glass window.</h3><p>The sidebar is see-through, tinted with your space's own pastel. Pages stay solid.</p><div class="big">Glass</div></div>
+  <div class="tile w2 small privacy"><h3>Vane Pass.</h3><p>Your logins, in an encrypted vault on your Mac.</p><div class="tick"><div>Fill with Touch ID</div><div>Pick between accounts</div><div>Locks when your Mac does</div></div></div>
+  <div class="tile w2 small upd"><h3>Tidies itself.</h3><p>Two tabs on the same subject go into a folder of their own.</p><div class="big">Auto-sorted</div></div>
+  <div class="tile w4 small calc"><h3>See how you got there.</h3><p>Links you open line up under the page they came from, joined by a thin bar.</p><div class="keys"><div class="key">Stained glass</div><div class="key">Rose window</div><div class="key">Sainte-Chapelle</div></div></div>
+  <div class="tile w2 small"><h3>Made by hand.</h3><p>Tabs ripple as you drag them, and hold still if you use Reduce Motion.</p><div class="big">Calmer</div></div>
 </section>
 <script>const q=location.hash.slice(1);if(q)document.querySelectorAll("section").forEach(e=>{if(e.id!==q)e.remove()});</script></body></html>
