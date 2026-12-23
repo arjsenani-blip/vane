@@ -69,6 +69,9 @@ public enum Tokens {
         public static let darkBackdrop = ThemeColor(r: 0.071, g: 0.071, b: 0.071)
         /// Soft warm off-white, for when the window tint is off.
         public static let lightBackdrop = ThemeColor(r: 0.978, g: 0.971, b: 0.960)
+        /// How much of the space's colour covers the blurred desktop on the glass frame. Low enough
+        /// to see through, high enough that sidebar text stays readable over any wallpaper.
+        public static let glassTint: CGFloat = 0.55
         /// Film grain over the frame: off; the frame is flat paper.
         public static func grain(dark: Bool) -> Float { 0 }
     }
