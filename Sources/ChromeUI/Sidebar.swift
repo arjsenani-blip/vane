@@ -34,6 +34,10 @@ public struct SidebarState: Equatable {
         public var today: [Row] = []
         public var selected: TabID?
         public init(id: UUID, name: String, theme: SpaceTheme) { self.id = id; self.name = name; self.theme = theme }
+        /// There's something to clear besides the tab you're on: a group, or another Today tab.
+        public var hasClearableTabs: Bool {
+            pinnedEntries.contains { if case .folder = $0 { true } else { false } } || today.contains { $0.id != selected }
+        }
     }
 
     public var pages: [Page] = []
@@ -47,7 +51,6 @@ public struct SidebarState: Equatable {
     public var canGoForward = false
     public var isLoading = false
     public var nowPlaying: NowPlaying?
-    public var activeDownloads = 0
     /// The toolbar downloads button is on screen (a download is running or just finished, or its list is open).
     public var downloadsShown = false
     /// nil = nothing in flight; 0 = in flight, size unknown; else the overall fraction.
@@ -87,15 +90,17 @@ public struct SidebarStyle: Equatable {
     public var onDark = false
     /// Drawn over the space gradient (white-based fills) rather than the plain system sidebar.
     public var tinted = true
-    public var fontSize: CGFloat = 13
-    public var rowHeight: CGFloat = 30
+    public var fontSize: CGFloat = 13.5
+    public var rowHeight: CGFloat = 34
     public var hue: Double = 0.48
     public init() {}
 
     // The frame is cream / warm charcoal whether or not the space colour shows,
     // so the same quiet surfaces work for both.
-    /// A soft pastel of the space colour, like a highlighter on paper.
-    var selectionFill: NSColor { Tokens.selectionFill(hue: hue) }
+    /// The current tab: a soft white card, or a lift on dark.
+    var selectionFill: NSColor { Tokens.Surface.raised(onDark: onDark) }
+    /// Text strength marks drawn as layers (the space dots).
+    var ink: NSColor { onDark ? NSColor(white: 1, alpha: 0.94) : NSColor(srgbRed: 0.149, green: 0.141, blue: 0.173, alpha: 1) }
     var quietFill: NSColor { Tokens.Surface.quiet(onDark: onDark) }
     var pillFill: NSColor { Tokens.Surface.pill(onDark: onDark) }
     var hoverFill: NSColor { Tokens.Surface.quiet(onDark: onDark) }
@@ -145,7 +150,6 @@ public protocol SidebarDelegate: AnyObject {
     func sidebarToggleMedia(_ id: TabID)
     func sidebarPictureInPicture(_ id: TabID)
     func sidebarSeekMedia(_ id: TabID, by seconds: Double)
-    func sidebarOpenLibrary(from view: NSView)
     /// The swipe is about to show this space; warm its content.
     func sidebarWillSwipe(toSpace index: Int)
     func sidebarSpaceMenu() -> NSMenu?
@@ -179,9 +183,9 @@ public protocol SidebarDelegate: AnyObject {
     func sidebarPreviewImage(for id: TabID) -> NSImage?
 }
 
-/// The vertical sidebar: fixed navigation and address pill on top, a strip of
-/// live space pages in the middle (what the swipe moves), the space switcher
-/// and library at the bottom. Plain AppKit, frame-based paging, rows reused.
+/// The vertical sidebar: space name, navigation and address on top, a strip of
+/// live space pages in the middle (what the swipe moves), the player, then the
+/// space dots and "+" at the bottom. Plain AppKit, frame-based paging, rows reused.
 @MainActor
 public final class SidebarViewController: NSViewController {
     public weak var delegate: SidebarDelegate?
@@ -189,7 +193,6 @@ public final class SidebarViewController: NSViewController {
 
     private let backButton = SidebarViewController.iconButton("chevron.left", "Back")
     private let forwardButton = SidebarViewController.iconButton("chevron.right", "Forward")
-    private let reloadButton = SidebarViewController.iconButton("arrow.clockwise", "Reload")
     private let sidebarButton = SidebarViewController.iconButton("sidebar.left", "Hide Sidebar (⌘S)")
     /// Left of Back; only present while there is a download to show.
     public let downloadsButton = DownloadsButton()
@@ -200,28 +203,13 @@ public final class SidebarViewController: NSViewController {
     private let urlPill = URLPill()
     /// Anchor for popovers that belong to the address (site settings).
     public var addressPill: NSView { urlPill }
-    private var pagerTopToPill: NSLayoutConstraint!
-    private var pagerTopToNav: NSLayoutConstraint!
-
-    /// Hands the address pill to the window, which shows it centred above the page;
-    /// the tab list moves up into its place. The pill keeps its actions.
-    public func detachAddressPill() -> NSView {
-        _ = view
-        pagerTopToPill.isActive = false
-        urlPill.removeFromSuperview()
-        urlPill.wide = true
-        pagerTopToNav.isActive = true
-        return urlPill
-    }
     private let pager = PagerClipView()
     private let strip = NSView()
     private var pages: [SpacePageView] = []
     private let nowPlayingView = NowPlayingStrip()
-    /// The player spans the whole sidebar, so the space icons stop above it while it shows.
-    private var railAbovePlayer: NSLayoutConstraint?
-    private let spaceDots = NSStackView()
-    private let libraryButton = SidebarViewController.iconButton("tray.and.arrow.down", "Library: Downloads and Media")
-    private let libraryBadge = NSTextField(labelWithString: "")
+    private var pagerToFooter: NSLayoutConstraint!, pagerToPlayer: NSLayoutConstraint!
+    private let spaceName = NSTextField(labelWithString: "")
+    private let spaceDots = SpaceDots()
 
     // Paging
     private var displayedIndex = 0
@@ -233,7 +221,7 @@ public final class SidebarViewController: NSViewController {
         let host = SwipeHostView()
         host.onSwipeBegan = { [weak self] event in self?.trackSwipe(event) ?? false }
 
-        let nav = NSStackView(views: [downloadsButton, backButton, forwardButton, reloadButton])
+        let nav = NSStackView(views: [downloadsButton, backButton, forwardButton])
         nav.spacing = 4
         nav.detachesHiddenViews = true
         downloadsButton.isHidden = true
@@ -243,101 +231,92 @@ public final class SidebarViewController: NSViewController {
         }
         backButton.target = self; backButton.action = #selector(back)
         forwardButton.target = self; forwardButton.action = #selector(forward)
-        reloadButton.target = self; reloadButton.action = #selector(reload)
         sidebarButton.target = self; sidebarButton.action = #selector(toggleSidebarClicked)
         sidebarButton.setAccessibilityLabel("Hide or show the sidebar")
         urlPill.onClick = { [weak self] in self?.delegate?.sidebarOpenPalette() }
         urlPill.onShieldClick = { [weak self] in self?.delegate?.sidebarSiteSettings() }
+        urlPill.onReload = { [weak self] in self?.delegate?.sidebarReload() }
         urlPill.onReader = { [weak self] in self?.delegate?.sidebarToggleReader() }
 
         pager.wantsLayer = true
         pager.layer?.masksToBounds = true
-        pager.onLayout = { [weak self] in self?.layoutPages() }
+        pager.onLayout = { [weak self] in self?.layoutPages(); self?.schedulePlayerFit() }
         strip.wantsLayer = true
         pager.addSubview(strip)
 
-        let spaceMenuHost = MenuHostView()
-        spaceMenuHost.menuProvider = { [weak self] in self?.delegate?.sidebarSpaceMenu() }
-        spaceDots.orientation = .vertical
-        spaceDots.spacing = 6
-        // Just the chips: the space's name is in each chip's tooltip and on its page.
-        let spaceGroup = NSStackView(views: [spaceDots])
-        spaceGroup.spacing = 8
-        spaceGroup.translatesAutoresizingMaskIntoConstraints = false
-        spaceMenuHost.addSubview(spaceGroup)
-        NSLayoutConstraint.activate([
-            spaceGroup.leadingAnchor.constraint(equalTo: spaceMenuHost.leadingAnchor), spaceGroup.trailingAnchor.constraint(equalTo: spaceMenuHost.trailingAnchor),
-            spaceGroup.topAnchor.constraint(equalTo: spaceMenuHost.topAnchor), spaceGroup.bottomAnchor.constraint(equalTo: spaceMenuHost.bottomAnchor),
-        ])
-        spaceMenuHost.toolTip = "Swipe with two fingers to switch spaces. Right-click to rename or recolour."
-
+        // Right-click the name or the dots for the space's own menu.
+        spaceName.font = .systemFont(ofSize: 13, weight: .medium)
+        spaceName.textColor = .labelColor
+        spaceName.lineBreakMode = .byTruncatingTail
+        spaceName.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        spaceName.wantsLayer = true
+        spaceDots.onSelect = { [weak self] i in self?.delegate?.sidebarSwitchSpace(i) }
+        func menuHost(_ v: NSView) -> MenuHostView {
+            let h = MenuHostView()
+            h.menuProvider = { [weak self] in self?.delegate?.sidebarSpaceMenu() }
+            h.toolTip = "Swipe with two fingers to switch spaces. Right-click to rename or recolour."
+            v.translatesAutoresizingMaskIntoConstraints = false
+            h.addSubview(v)
+            NSLayoutConstraint.activate([
+                v.leadingAnchor.constraint(equalTo: h.leadingAnchor), v.trailingAnchor.constraint(equalTo: h.trailingAnchor),
+                v.centerYAnchor.constraint(equalTo: h.centerYAnchor), h.heightAnchor.constraint(equalToConstant: 24),
+            ])
+            return h
+        }
+        let nameHost = menuHost(spaceName), dotsHost = menuHost(spaceDots)
         let newTab = SidebarViewController.iconButton("plus", "New…")
+        newTab.turn = .pi / 2
+        backButton.lean = -3
+        forwardButton.lean = 3
         newTab.target = self; newTab.action = #selector(newMenuClicked(_:))
         newTab.setAccessibilityLabel("New tab, folder or space")
-        libraryButton.target = self; libraryButton.action = #selector(libraryClicked)
-        // Downloads now live in the toolbar button left of Back; the Library stays on ⌥⌘J.
-        libraryButton.isHidden = true
-        libraryBadge.font = .monospacedDigitSystemFont(ofSize: 9, weight: .bold)
-        libraryBadge.textColor = .white
-        libraryBadge.alignment = .center
-        libraryBadge.wantsLayer = true
-        libraryBadge.layer?.cornerRadius = Tokens.Radius.control
-        libraryBadge.isHidden = true
-        libraryBadge.translatesAutoresizingMaskIntoConstraints = false
-        libraryButton.addSubview(libraryBadge)
-        NSLayoutConstraint.activate([
-            libraryBadge.topAnchor.constraint(equalTo: libraryButton.topAnchor, constant: -3),
-            libraryBadge.trailingAnchor.constraint(equalTo: libraryButton.trailingAnchor, constant: 3),
-            libraryBadge.heightAnchor.constraint(equalToConstant: 12),
-            libraryBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 12),
-        ])
-        // Space rail: one icon per space down the left edge, "+" under them.
-        let rail = NSStackView(views: [spaceMenuHost, newTab, libraryButton])
-        rail.orientation = .vertical
-        rail.alignment = .centerX
-        rail.spacing = 8
-        rail.detachesHiddenViews = true
         nowPlayingView.onToggle = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarToggleMedia(id) } }
         nowPlayingView.onSeek = { [weak self] by in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarSeekMedia(id, by: by) } }
         nowPlayingView.onPiP = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarPictureInPicture(id) } }
         nowPlayingView.onOpen = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarSelect(id) } }
+        nowPlayingView.onArtworkLoaded = { [weak self] in self?.schedulePlayerFit() }
         nowPlayingView.isHidden = true
 
-        for v in [nav, sidebarButton, urlPill, rail, pager, nowPlayingView] as [NSView] {
+        for v in [nameHost, nav, urlPill, pager, nowPlayingView, sidebarButton, dotsHost, newTab] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             host.addSubview(v)
         }
         let pad = Tokens.Space.sidebarPadding
-        // The space bar and mini player follow the safe area so they stay clear of the
+        // The bottom row and player follow the safe area so they stay clear of the
         // screen's rounded corners in full screen.
         let safe = host.safeAreaLayoutGuide
-        pagerTopToPill = pager.topAnchor.constraint(equalTo: urlPill.bottomAnchor, constant: Tokens.Space.sectionGap)
-        pagerTopToNav = pager.topAnchor.constraint(equalTo: host.topAnchor, constant: 44)
-        let column = Tokens.Size.spaceRail
+        let dotsCentre = dotsHost.centerXAnchor.constraint(equalTo: host.centerXAnchor)
+        dotsCentre.priority = .defaultHigh   // many spaces in a narrow sidebar: stay between the buttons
+        // With nothing playing the tabs get the player's room too.
+        pagerToFooter = pager.bottomAnchor.constraint(equalTo: dotsHost.topAnchor, constant: -6)
+        pagerToPlayer = pager.bottomAnchor.constraint(equalTo: nowPlayingView.topAnchor, constant: -6)
         NSLayoutConstraint.activate([
             nav.topAnchor.constraint(equalTo: host.topAnchor, constant: 11),
-            nav.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad - 4),
+            nav.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
             // Right after the traffic lights (they end near x = 74), on their centre line.
-            sidebarButton.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82),
-            sidebarButton.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
-            // Narrow sidebars: the nav buttons never slide under the sidebar toggle (sets the real minimum width).
-            nav.leadingAnchor.constraint(greaterThanOrEqualTo: sidebarButton.trailingAnchor, constant: 6),
-            rail.topAnchor.constraint(equalTo: host.topAnchor, constant: 44),
-            rail.centerXAnchor.constraint(equalTo: safe.leadingAnchor, constant: column / 2 + 4),
-            rail.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor, constant: -12),
+            nameHost.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82),
+            nameHost.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
+            nameHost.trailingAnchor.constraint(lessThanOrEqualTo: nav.leadingAnchor, constant: -6),
             urlPill.topAnchor.constraint(equalTo: host.topAnchor, constant: 44),
-            urlPill.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column + pad),
+            urlPill.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: pad),
             urlPill.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
             urlPill.heightAnchor.constraint(equalToConstant: Tokens.Size.urlPill),
-            pagerTopToPill,
-            pager.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: column),
+            pager.topAnchor.constraint(equalTo: urlPill.bottomAnchor, constant: Tokens.Space.sectionGap),
+            pager.leadingAnchor.constraint(equalTo: host.leadingAnchor),
             pager.trailingAnchor.constraint(equalTo: host.trailingAnchor),
-            pager.bottomAnchor.constraint(equalTo: nowPlayingView.topAnchor, constant: -6),
+            pagerToFooter,
             nowPlayingView.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: pad),
             nowPlayingView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
-            nowPlayingView.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
+            nowPlayingView.bottomAnchor.constraint(equalTo: dotsHost.topAnchor, constant: -8),
+            sidebarButton.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: pad),
+            sidebarButton.centerYAnchor.constraint(equalTo: dotsHost.centerYAnchor),
+            dotsCentre,
+            dotsHost.leadingAnchor.constraint(greaterThanOrEqualTo: sidebarButton.trailingAnchor, constant: 4),
+            dotsHost.trailingAnchor.constraint(lessThanOrEqualTo: newTab.leadingAnchor, constant: -4),
+            dotsHost.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -10),
+            newTab.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
+            newTab.centerYAnchor.constraint(equalTo: dotsHost.centerYAnchor),
         ])
-        railAbovePlayer = rail.bottomAnchor.constraint(lessThanOrEqualTo: nowPlayingView.topAnchor, constant: -8)
         view = host
     }
 
@@ -358,10 +337,7 @@ public final class SidebarViewController: NSViewController {
 
         if backButton.isEnabled != new.canGoBack { backButton.isEnabled = new.canGoBack }
         if forwardButton.isEnabled != new.canGoForward { forwardButton.isEnabled = new.canGoForward }
-        if old.isLoading != new.isLoading || reloadButton.image == nil {
-            reloadButton.image = NSImage(systemSymbolName: new.isLoading ? "xmark" : "arrow.clockwise", accessibilityDescription: new.isLoading ? "Stop" : "Reload")
-        }
-        urlPill.update(host: new.host, secure: new.isSecure, blocker: new.blockerOn, hue: new.accentHue, style: style)
+        urlPill.update(host: new.host, secure: new.isSecure, blocker: new.blockerOn, loading: new.isLoading, style: style)
         urlPill.setReaderAvailable(new.readerAvailable)
 
         if old.nowPlaying != new.nowPlaying || old.style != new.style {
@@ -369,8 +345,10 @@ public final class SidebarViewController: NSViewController {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = Tokens.Motion.duration(0.2)
                 nowPlayingView.animator().isHidden = new.nowPlaying == nil
+                let from = new.nowPlaying == nil ? pagerToPlayer : pagerToFooter, to = new.nowPlaying == nil ? pagerToFooter : pagerToPlayer
+                from?.isActive = false
+                to?.isActive = true
             }
-            railAbovePlayer?.isActive = new.nowPlaying != nil
         }
         downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.downloadIndicator)
         if downloadsButton.isHidden == new.downloadsShown {
@@ -381,10 +359,6 @@ public final class SidebarViewController: NSViewController {
                 downloadsButton.superview?.layoutSubtreeIfNeeded()
             }
         }
-        libraryBadge.isHidden = true
-        libraryBadge.stringValue = "\(new.activeDownloads)"
-        libraryBadge.layer?.backgroundColor = Tokens.accent(hue: new.accentHue).cgColor
-
         // Pages: one live view per space, reused by position.
         let pagesChanged = old.pages.map(\.id) != new.pages.map(\.id)
         while pages.count < new.pages.count {
@@ -415,6 +389,37 @@ public final class SidebarViewController: NSViewController {
             }
         }
         committedBySwipe = false
+        schedulePlayerFit()
+    }
+
+    // MARK: Player size
+
+    private var playerFitPending = false
+
+    private func schedulePlayerFit() {
+        guard !playerFitPending else { return }
+        playerFitPending = true
+        DispatchQueue.main.async { [weak self] in
+            self?.playerFitPending = false
+            self?.fitPlayer()
+        }
+    }
+
+    /// Big album art while the tabs leave room for it, a small row once they don't.
+    private func fitPlayer() {
+        guard !swiping, !nowPlayingView.isHidden, pages.indices.contains(displayedIndex) else { return }
+        let free = pager.bounds.height - pages[displayedIndex].contentHeight
+        let art = nowPlayingView.artHeight(forWidth: nowPlayingView.bounds.width)
+        // Needs more room to grow than to stay, so it never flips back and forth.
+        let expand = art > 0 && (nowPlayingView.isExpanded ? free >= 8 : free - art >= 40)
+        guard expand != nowPlayingView.isExpanded else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = Tokens.Motion.duration(0.28)
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            ctx.allowsImplicitAnimation = true
+            nowPlayingView.setExpanded(expand)
+            view.layoutSubtreeIfNeeded()
+        }
     }
 
     /// Starts inline renaming of a folder on the current page (new folders).
@@ -437,22 +442,26 @@ public final class SidebarViewController: NSViewController {
     private var indicatorSignature: [String] = []
 
     private func rebuildSpaceIndicator() {
-        // Chips show only each space's name, icon and theme; don't redo them on every tab change.
-        let signature = state.pages.map { "\($0.id)|\($0.name)|\($0.icon)|\($0.theme)" } + ["\(state.currentIndex)", "\(state.style)"]
+        // Only names and colours show here; don't redo them on every tab change.
+        let signature = state.pages.map { "\($0.id)|\($0.name)|\($0.theme)" } + ["\(state.currentIndex)", "\(state.style)"]
         guard signature != indicatorSignature else { return }
         indicatorSignature = signature
-        let count = state.pages.count
-        if spaceDots.arrangedSubviews.count != count {
-            spaceDots.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            for i in 0..<count {
-                let chip = SpaceChip()
-                chip.onClick = { [weak self] in self?.delegate?.sidebarSwitchSpace(i) }
-                spaceDots.addArrangedSubview(chip)
-            }
+        spaceDots.set(names: state.pages.map(\.name), current: state.currentIndex, style: state.style)
+        if state.pages.indices.contains(state.currentIndex) { spaceName.stringValue = state.pages[state.currentIndex].name }
+    }
+
+    /// One place for everything that follows a move between spaces: dots, name, background.
+    /// `fraction` is 0…1 under the fingers; `settling` runs the rest by itself.
+    private func progress(from: Int, to: Int, fraction: Double, settling: Bool = false) {
+        guard state.pages.indices.contains(from), state.pages.indices.contains(to) else { return }
+        if settling { spaceDots.settle(from: from, to: to) } else { spaceDots.track(from: from, to: to, fraction: fraction) }
+        let shown = settling || fraction >= 0.5 ? to : from
+        if spaceName.stringValue != state.pages[shown].name {
+            spaceName.stringValue = state.pages[shown].name
+            if settling { Motion.fadeIn(spaceName, from: 0) }
         }
-        for (i, v) in spaceDots.arrangedSubviews.enumerated() where state.pages.indices.contains(i) {
-            (v as? SpaceChip)?.set(page: state.pages[i], on: i == state.currentIndex, style: state.style)
-        }
+        spaceName.alphaValue = settling || from == to ? 1 : abs(1 - 2 * fraction)
+        delegate?.sidebarSwipeProgress(from: from, to: to, fraction: fraction)
     }
 
     // MARK: Paging geometry
@@ -508,7 +517,7 @@ public final class SidebarViewController: NSViewController {
 
     private func placeStrip(at index: Int) {
         setStripX(-CGFloat(index) * pageWidth)
-        delegate?.sidebarSwipeProgress(from: index, to: index, fraction: 0)
+        progress(from: index, to: index, fraction: 0)
     }
 
     /// Keyboard, dot or palette switch: the same page strip slides with a
@@ -518,7 +527,7 @@ public final class SidebarViewController: NSViewController {
         let startX = strip.layer?.presentation()?.position.x ?? strip.frame.origin.x
         let endX = -CGFloat(to) * w
         setStripX(endX)
-        delegate?.sidebarSwipeProgress(from: from, to: to, fraction: -1)   // negative: animate the change
+        progress(from: from, to: to, fraction: -1, settling: true)   // negative: animate the change
         guard let layer = strip.layer else { return }
         if Tokens.Motion.reduceMotion {
             let fade = CABasicAnimation(keyPath: "opacity")
@@ -560,7 +569,7 @@ public final class SidebarViewController: NSViewController {
                 self.setDragOffset(amount * w)
                 let neighbour = amount > 0 ? index - 1 : index + 1
                 if neighbour >= 0, neighbour < count {
-                    self.delegate?.sidebarSwipeProgress(from: index, to: neighbour, fraction: min(1, Double(abs(amount))))
+                    self.progress(from: index, to: neighbour, fraction: min(1, Double(abs(amount))))
                 }
                 // Buzz while the fingers are still on the glass, as the drag crosses the commit point
                 // (the release decides with the same 0.35); re-arms if dragged back, like a detent.
@@ -632,8 +641,8 @@ public final class SidebarViewController: NSViewController {
         let w = pageWidth
         let startDX = amount * w                       // current visual offset from rest
         let endDX = CGFloat(index - target) * w        // offset that shows the target page
-        if target != index { delegate?.sidebarSwipeProgress(from: index, to: target, fraction: 1) }
-        else { delegate?.sidebarSwipeProgress(from: index, to: index, fraction: 0) }
+        if target != index { progress(from: index, to: target, fraction: 1, settling: true) }
+        else { progress(from: index, to: index, fraction: 0, settling: true) }
         swiping = false
         displayedIndex = target
         // The motion is a render-server-only spring on the pager's sublayer
@@ -710,7 +719,7 @@ public final class SidebarViewController: NSViewController {
         setDragOffset(amount * pageWidth)
         let neighbour = amount > 0 ? index - 1 : index + 1
         if neighbour >= 0, neighbour < count {
-            delegate?.sidebarSwipeProgress(from: index, to: neighbour, fraction: min(1, Double(abs(amount))))
+            progress(from: index, to: neighbour, fraction: min(1, Double(abs(amount))))
         }
     }
 
@@ -730,19 +739,16 @@ public final class SidebarViewController: NSViewController {
 
     @objc private func back() { delegate?.sidebarBack() }
     @objc private func forward() { delegate?.sidebarForward() }
-    @objc private func reload() { delegate?.sidebarReload() }
     @objc private func toggleSidebarClicked() { delegate?.sidebarToggleSidebar() }
-    @objc private func newTabClicked() { delegate?.sidebarNewTab() }
 
     /// The footer "+" opens a small "New…" menu (Arc-style) above the button.
     @objc private func newMenuClicked(_ sender: NSButton) {
         guard let menu = delegate?.sidebarNewMenu() else { delegate?.sidebarNewTab(); return }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
     }
-    @objc private func libraryClicked() { delegate?.sidebarOpenLibrary(from: libraryButton) }
 
-    static func iconButton(_ symbol: String, _ label: String) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(), target: nil, action: nil)
+    static func iconButton(_ symbol: String, _ label: String) -> PressButton {
+        let b = PressButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(), target: nil, action: nil)
         b.isBordered = false
         b.bezelStyle = .accessoryBarAction
         b.imageScaling = .scaleProportionallyDown
@@ -777,11 +783,6 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     private var delegate: SidebarDelegate? { owner?.delegate }
     private let favoritesGrid = NSStackView()   // vertical stack of rows of 4
-    /// The space's icon and name, at the top of its page so it swipes with it.
-    private let titleIcon = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "")
-    /// Clears every group and Today tab; at the top so it reads as "clear the space".
-    private let clearAll = NSButton(title: "Clear", target: nil, action: nil)
     private let table = SidebarTableView()
     private let scroll = SwipeAwareScrollView()
     private var page = SidebarState.Page(id: UUID(), name: "", theme: .from(hue: 0.48))
@@ -794,8 +795,10 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         case folder(FolderRow)
         /// A tab inside a folder (indented).
         case child(SidebarState.Row, folder: UUID)
+        /// "Today"; only a bit of space when there are no loose tabs.
         case divider
-        case newTab
+        /// A breath of space above the entry with this key.
+        case gap(String)
 
         /// Identity for animated diffs (content changes don't count).
         var key: String {
@@ -804,7 +807,7 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             case .folder(let f): "f" + f.id.uuidString
             case .child(let r, _): "c" + r.id.description
             case .divider: "divider"
-            case .newTab: "new"
+            case .gap(let next): "g" + next
             }
         }
     }
@@ -841,61 +844,39 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.scrollerStyle = .overlay
         scroll.horizontalScrollElasticity = .none
         scroll.automaticallyAdjustsContentInsets = false
-        titleLabel.font = .systemFont(ofSize: 15, weight: .medium)
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        titleIcon.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
-        titleIcon.isHidden = true  // the rail beside the heading already shows the icon
-        clearAll.isBordered = false
-        clearAll.font = .systemFont(ofSize: 11.5)
-        clearAll.contentTintColor = Tokens.secondaryInk
-        clearAll.target = self
-        clearAll.action = #selector(clearAllTapped)
-        clearAll.toolTip = "Close every group and Today tab (⇧⌘T or ⌘K brings them back)"
-        clearAll.isHidden = true
-        for v in [titleIcon, titleLabel, clearAll, favoritesGrid, scroll] as [NSView] {
+        // Runs to the page edges, rows inset, so the current tab's shadow isn't cut off.
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: Tokens.Space.sidebarPadding, bottom: 0, right: Tokens.Space.sidebarPadding)
+        scroll.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: -Tokens.Space.sidebarPadding)
+        for v in [favoritesGrid, scroll] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         let pad = Tokens.Space.sidebarPadding
         gridHeight = favoritesGrid.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
-            titleIcon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad + 10),
-            titleIcon.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            titleIcon.widthAnchor.constraint(equalToConstant: 16),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad + 10),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: clearAll.leadingAnchor, constant: -6),
-            clearAll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad - 6),
-            clearAll.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            favoritesGrid.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 12),
+            favoritesGrid.topAnchor.constraint(equalTo: topAnchor),
             favoritesGrid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
             favoritesGrid.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad),
             gridHeight,
             scroll.topAnchor.constraint(equalTo: favoritesGrid.bottomAnchor, constant: 0),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func clearAllTapped() { delegate?.sidebarClearToday() }
+    /// Height the favorites and rows actually use (the rest of the page is empty).
+    var contentHeight: CGFloat {
+        let rowsHeight = table.numberOfRows > 0 ? table.rect(ofRow: table.numberOfRows - 1).maxY : 0
+        return gridHeight.constant + rowsHeight
+    }
 
     func apply(_ new: SidebarState.Page, style newStyle: SidebarStyle) {
         let old = page, oldStyle = style
         page = new
         style = newStyle
-        // Shown when there's something besides the tab you're on: a group, or another Today tab.
-        let hasGroup = new.pinnedEntries.contains { if case .folder = $0 { true } else { false } }
-        clearAll.isHidden = !(hasGroup || new.today.contains { $0.id != new.selected })
-        if old.name != new.name || old.icon != new.icon || oldStyle.hue != newStyle.hue || titleIcon.image == nil {
-            // "homepages 🏠": the space's emoji rides after its name.
-            titleLabel.stringValue = NSImage.spaceEmoji(new.icon).map { new.name + " " + $0 } ?? new.name
-            titleIcon.image = NSImage.spaceIcon(new.icon, pointSize: 13)
-            titleIcon.contentTintColor = Tokens.accent(hue: newStyle.hue)
-        }
         let favoriteSelectionChanged = old.selected != new.selected
             && new.favorites.contains { $0.id == old.selected || $0.id == new.selected }
         if old.favorites != new.favorites || favoriteSelectionChanged || oldStyle != newStyle || favoritesGrid.arrangedSubviews.isEmpty != new.favorites.isEmpty {
@@ -920,23 +901,30 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 row.widthAnchor.constraint(equalTo: favoritesGrid.widthAnchor).isActive = true
             }
             let rows = CGFloat((favs.count + perRow - 1) / perRow)
-            // 4 pt + the first row's own inset mirrors the 12 pt above the grid; sectionGap left a hole below it.
-            gridHeight.constant = favs.isEmpty ? 0 : rows * Tokens.Size.favoriteTile + (rows - 1) * favoritesGrid.spacing + 4
+            gridHeight.constant = favs.isEmpty ? 0 : rows * Tokens.Size.favoriteTile + (rows - 1) * favoritesGrid.spacing + 10
         }
         var items: [Item] = []
         let pinnedEntries = new.pinnedEntries.isEmpty && !new.pinned.isEmpty ? new.pinned.map { PinnedItem.tab($0) } : new.pinnedEntries
+        var inGroups = false
+        /// Space after an open folder's tabs, and between the user's folders and the groups.
+        func add(_ item: Item, startsGroups: Bool = false) {
+            if case .child = items.last { items.append(.gap(item.key)) }
+            else if startsGroups, !items.isEmpty { items.append(.gap(item.key)) }
+            items.append(item)
+        }
         for entry in pinnedEntries {
             switch entry {
-            case .tab(let r): items.append(.tab(r, .pinned))
+            case .tab(let r): add(.tab(r, .pinned))
             case .folder(let f):
-                items.append(.folder(f))
+                let isGroup = LineIcons.groupName(of: f) != nil
+                add(.folder(f), startsGroups: isGroup && !inGroups)
+                if isGroup { inGroups = true }
                 // Collapsed folders still show their selected tab (Arc).
                 let visible = f.expanded ? f.children : f.children.filter { $0.id == new.selected }
                 items += visible.map { .child($0, folder: f.id) }
             }
         }
         items.append(.divider)
-        items.append(.newTab)
         items += new.today.map { .tab($0, .today) }
         guard items != rows || old.selected != new.selected || oldStyle != newStyle else { return }
         let oldRows = rows
@@ -978,8 +966,14 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
             let unchanged = IndexSet(integersIn: 0..<rows.count).subtracting(IndexSet(integersIn: inserted))
             table.reloadData(forRowIndexes: unchanged, columnIndexes: [0])
-            // The divider's height depends on whether it's first; inserting rows above it doesn't re-ask.
-            if let d = rows.firstIndex(of: .divider) { table.noteHeightOfRows(withIndexesChanged: [d]) }
+            // The divider's height depends on what's around it; inserting rows doesn't re-ask.
+            // Not animated: a second animation over the rows' own could leave "Today" under the first tab.
+            if let d = rows.firstIndex(of: .divider) {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0
+                    table.noteHeightOfRows(withIndexesChanged: [d])
+                }
+            }
         } else {
             table.reloadData()
         }
@@ -1008,23 +1002,26 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
             else { TabPreview.hover(nil, from: table, title: "") { _ in nil }; delegate?.sidebarSelect(id) }
         case .folder(let f): delegate?.sidebarToggleFolder(f.id)
-        case .newTab: delegate?.sidebarNewTab()
-        case .divider: break
+        case .divider, .gap: break
         }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        if case .divider = rows[row] { return rows.first == .divider ? 26 : 36 }
-        return style.rowHeight
+        switch rows[row] {
+        case .divider: return page.today.isEmpty ? 12 : rows.first == .divider ? 26 : 38
+        case .gap: return 10
+        default: return style.rowHeight
+        }
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let v: NSView
         switch rows[row] {
         case .divider: v = tableView.makeView(withIdentifier: DividerCell.id, owner: nil) as? DividerCell ?? DividerCell()
-        case .newTab, .tab, .child: v = tableView.makeView(withIdentifier: TabCell.id, owner: nil) as? TabCell ?? TabCell()
+        case .gap: return nil
+        case .tab, .child: v = tableView.makeView(withIdentifier: TabCell.id, owner: nil) as? TabCell ?? TabCell()
         case .folder: v = tableView.makeView(withIdentifier: FolderCell.id, owner: nil) as? FolderCell ?? FolderCell()
         }
         configure(v, row: row)
@@ -1036,13 +1033,13 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch rows[row] {
         case .divider:
             guard let v = view as? DividerCell else { return }
-            v.label.textColor = Tokens.accent(hue: style.hue)  // section heading in the space colour
-        case .newTab:
-            (view as? TabCell)?.configureNewTab(style: style)
+            // Shown when there's something besides the tab you're on.
+            v.configure(visible: !page.today.isEmpty, canClear: page.hasClearableTabs)
+            v.onClear = { [weak self] in self?.delegate?.sidebarClearToday() }
+        case .gap: break
         case .tab(let r, _), .child(let r, _):
             guard let v = view as? TabCell else { return }
-            let indent: CGFloat = if case .child = rows[row] { 14 } else { 0 }
-            v.configure(r, selected: r.members.contains { $0 == page.selected }, style: style, indent: indent, focused: page.selected)
+            v.configure(r, selected: r.members.contains { $0 == page.selected }, style: style, tree: treeSlice(row), focused: page.selected)
             v.onClose = { [weak self] in self?.delegate?.sidebarClose(r.id) }
             v.onSeparate = r.split == nil ? nil : { [weak self] in self?.delegate?.sidebarSeparateSplit(r.id) }
             v.onHover = { [weak self, weak v] inside in
@@ -1057,6 +1054,15 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
+    private func treeSlice(_ row: Int) -> TreeSlice? {
+        guard case .child(_, let folder) = rows[row] else { return nil }
+        let siblings = rows.indices.filter { if case .child(_, folder) = rows[$0] { true } else { false } }
+        var group = false
+        for case .folder(let f) in rows where f.id == folder { group = LineIcons.groupName(of: f) != nil }
+        let line = page.theme.lineStops(dark: style.onDark)
+        return TreeSlice(index: row - (siblings.first ?? row), count: siblings.count, top: line[0], bottom: line[1], faint: !group)
+    }
+
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
 
     /// For a split row, the segment under the pointer; otherwise the row's tab.
@@ -1067,6 +1073,24 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private var draggedTab: TabID?
+    /// The theme's own hue, a step deeper on the white card so the rings show.
+    private var rippleInk: NSColor {
+        let c = page.theme.lineStops(dark: style.onDark)[0], k = style.onDark ? 1 : 0.85
+        return NSColor(srgbRed: c.r * k, green: c.g * k, blue: c.b * k, alpha: 1)
+    }
+
+    /// A dropped tab sends a ripple out from where it landed; in a closed folder, the folder does.
+    private func rippleAfterDrop(_ id: TabID, folder: UUID? = nil) {
+        // Next turn of the run loop: the move has redrawn the rows by then.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let tab = rows.firstIndex { if case .tab(let r, _) = $0 { r.members.contains(id) } else if case .child(let r, _) = $0 { r.members.contains(id) } else { false } }
+            if let folder, let f = rows.firstIndex(where: { if case .folder(let x) = $0 { x.id == folder } else { false } }) {
+                (table.view(atColumn: 0, row: f, makeIfNecessary: false) as? FolderCell)?.received()
+            }
+            if let tab { (table.view(atColumn: 0, row: tab, makeIfNecessary: false) as? TabCell)?.ripple(from: nil, ink: rippleInk) }
+        }
+    }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
         let r: SidebarState.Row
@@ -1086,7 +1110,13 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
         // A drop outside the window tears the tab off: don't fly the image back first.
         session.animatesToStartingPositionsOnCancelOrFail = false
-        if let id = draggedTab { delegate?.sidebarTabDragBegan(id) }
+        guard let id = draggedTab else { return }
+        if let row = rowIndexes.first, let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TabCell {
+            let ink = rippleInk
+            cell.ripple(from: cell.window?.convertPoint(fromScreen: screenPoint), ink: ink)
+            cell.rippleDragImage(session, from: screenPoint, ink: ink)
+        }
+        delegate?.sidebarTabDragBegan(id)
     }
 
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
@@ -1106,7 +1136,10 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
         guard let raw = info.draggingPasteboard.string(forType: .vaneTab), let uuid = UUID(uuidString: raw) else { return false }
         let id = TabID(uuid)
+        var landedIn: UUID?
+        defer { rippleAfterDrop(id, folder: landedIn) }
         if dropOperation == .on, rows.indices.contains(row), case .folder(let f) = rows[row] {
+            landedIn = f.id
             delegate?.sidebarMoveTab(id, toFolder: f.id, index: nil)
             return true
         }
@@ -1116,12 +1149,18 @@ final class SpacePageView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             delegate?.sidebarMoveTab(id, toFolder: folder, index: row - firstChild)
             return true
         }
-        // Rows above the divider are pinned; below "New Tab" are today's.
+        // Just under the last tab of an open group: at its end.
+        if rows.indices.contains(row), case .gap = rows[row], row > 0, case .child(_, let folder) = rows[row - 1] {
+            delegate?.sidebarMoveTab(id, toFolder: folder, index: nil)
+            return true
+        }
+        // Rows above the divider are pinned; below it are today's.
         let dividerRow = rows.firstIndex(of: .divider) ?? 0
         if row <= dividerRow {
-            delegate?.sidebarMove(id, to: .pinned, index: row)
+            let entries = rows[..<row].filter { switch $0 { case .tab, .folder: true; default: false } }
+            delegate?.sidebarMove(id, to: .pinned, index: entries.count)
         } else {
-            delegate?.sidebarMove(id, to: .today, index: max(0, row - dividerRow - 2))
+            delegate?.sidebarMove(id, to: .today, index: row - dividerRow - 1)
         }
         return true
     }
@@ -1148,6 +1187,20 @@ final class SidebarTableView: NSTableView {
 
 // MARK: - Cells
 
+/// One row's piece of the line beside an open group's tabs.
+struct TreeSlice: Equatable {
+    var index: Int, count: Int
+    var top: ThemeColor, bottom: ThemeColor
+    /// The user's own folders get a faint line; groups that built up by themselves get the colour.
+    var faint = false
+
+    func color(at row: Int) -> NSColor {
+        if faint { return NSColor.secondaryLabelColor.withAlphaComponent(0.25) }
+        let t = CGFloat(row) / CGFloat(max(count, 1))
+        return NSColor(srgbRed: top.r + (bottom.r - top.r) * t, green: top.g + (bottom.g - top.g) * t, blue: top.b + (bottom.b - top.b) * t, alpha: 1)
+    }
+}
+
 final class TabCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("TabCell")
     private let icon = NSImageView()
@@ -1166,10 +1219,18 @@ final class TabCell: NSTableCellView {
     private let segments = NSStackView()
     private var segmentViews: [SplitSegmentView] = []
     private var isSplitRow = false
+    private let treeLine = CAGradientLayer()
+    private var tree: TreeSlice?
 
     init() {
         super.init(frame: .zero)
         identifier = TabCell.id
+        wantsLayer = true
+        layer?.masksToBounds = false
+        treeLine.cornerRadius = 1
+        treeLine.isHidden = true
+        treeLine.actions = ["bounds": NSNull(), "position": NSNull(), "colors": NSNull(), "hidden": NSNull()]
+        layer?.addSublayer(treeLine)
         segments.orientation = .horizontal
         segments.distribution = .fillEqually
         segments.spacing = 2
@@ -1200,20 +1261,19 @@ final class TabCell: NSTableCellView {
             addSubview(v)
         }
         NSLayoutConstraint.activate([
-            segments.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            segments.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 3),
             segments.trailingAnchor.constraint(equalTo: trailingItems.leadingAnchor, constant: -2),
             segments.topAnchor.constraint(equalTo: topAnchor, constant: 3),
             segments.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
         ])
         NSLayoutConstraint.activate([
-            background.leadingAnchor.constraint(equalTo: leadingAnchor),
             background.trailingAnchor.constraint(equalTo: trailingAnchor),
             background.topAnchor.constraint(equalTo: topAnchor),
             background.bottomAnchor.constraint(equalTo: bottomAnchor),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: Tokens.Size.favicon),
             icon.heightAnchor.constraint(equalToConstant: Tokens.Size.favicon),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            icon.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 12),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingItems.leadingAnchor, constant: -4),
             trailingItems.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
@@ -1221,31 +1281,39 @@ final class TabCell: NSTableCellView {
             closeButton.widthAnchor.constraint(equalToConstant: 18),
         ])
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        iconLeading = icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
-        iconLeading?.isActive = true
+        rowLeading = background.leadingAnchor.constraint(equalTo: leadingAnchor)
+        labelLeading = label.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 40)
+        NSLayoutConstraint.activate([rowLeading, labelLeading])
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private var iconLeading: NSLayoutConstraint?
+    private var rowLeading: NSLayoutConstraint!, labelLeading: NSLayoutConstraint!
     /// The pointer is over the row; a reconfigure (title or loading change) keeps the hover look.
     private var hovering = false
 
-    func configure(_ row: SidebarState.Row, selected: Bool, style: SidebarStyle, indent: CGFloat = 0, focused: TabID? = nil) {
-        iconLeading?.constant = 10 + indent
+    func configure(_ row: SidebarState.Row, selected: Bool, style: SidebarStyle, tree: TreeSlice? = nil, focused: TabID? = nil) {
+        // In a group the line stands in for the icons: title only, set in from the header.
+        self.tree = tree
+        rowLeading.constant = tree == nil ? 0 : 30
+        labelLeading.constant = tree == nil ? 40 : 10
+        treeLine.isHidden = tree == nil
+        needsLayout = true
         configureSplit(row, selected: selected, style: style, focused: focused)
+        let picked = selected && !self.selected && shownID == row.id && window != nil
+        shownID = row.id
         self.selected = selected
         self.style = style
         label.stringValue = row.title
-        label.textColor = .labelColor
+        label.textColor = selected ? .labelColor : Tokens.secondaryInk
         label.font = .systemFont(ofSize: style.fontSize, weight: selected ? .medium : .regular)
         background.layer?.backgroundColor = selected ? style.selectionFill.cgColor
             : hovering ? style.hoverFill.cgColor : NSColor.clear.cgColor
-        Tokens.Elevation.apply(Tokens.Elevation.row, to: background.layer, visible: false)  // flat pastel, no lift
-        // Sleeping: quieter icon and title, but the row itself (hover, close) stays crisp.
+        Tokens.Elevation.apply(Tokens.Elevation.row, to: background.layer, visible: selected)
+        if picked { Motion.fadeIn(background, from: 0.3); Motion.pop(background, from: 0.965); Motion.pop(icon, from: 0.8, damping: 0.5) }
+        // Sleeping: a quieter icon, but the row itself (hover, close) stays crisp.
         alphaValue = 1
         icon.alphaValue = row.sleeping && !selected ? 0.5 : 1
-        if row.sleeping && !selected { label.textColor = Tokens.secondaryInk }
         audio.isHidden = !row.playing
         toolTip = row.sleeping ? "\(row.title) — sleeping" : row.title
         setAccessibilityLabel([row.title, row.playing ? "playing audio" : nil, row.sleeping ? "sleeping" : nil].compactMap { $0 }.joined(separator: ", "))
@@ -1281,7 +1349,7 @@ final class TabCell: NSTableCellView {
         let peers = row.split ?? []
         isSplitRow = !peers.isEmpty
         segments.isHidden = !isSplitRow
-        icon.isHidden = isSplitRow
+        icon.isHidden = isSplitRow || tree != nil
         label.isHidden = isSplitRow
         guard isSplitRow else { return }
         while segmentViews.count < peers.count {
@@ -1294,6 +1362,42 @@ final class TabCell: NSTableCellView {
         for (i, (v, peer)) in zip(segmentViews, peers).enumerated() {
             v.configure(peer, focused: i == focusedIndex, style: style)
         }
+    }
+
+    private var shownID: TabID?
+
+    /// Rings spread through the row from a point in the window (its middle when nil).
+    func ripple(from point: NSPoint?, ink: NSColor) {
+        guard let layer = background.layer else { return }
+        let p = point.map { background.convert($0, from: nil) } ?? NSPoint(x: background.bounds.midX, y: background.bounds.midY)
+        Motion.ripple(in: layer, at: p, cornerRadius: Tokens.Radius.tabRow, ink: ink)
+    }
+
+    /// The tab being carried: a card with the ripple running through it.
+    func rippleDragImage(_ session: NSDraggingSession, from screenPoint: NSPoint, ink: NSColor) {
+        guard let window, let base = bitmap(of: background.frame) else { return }
+        let size = background.bounds.size
+        let onScreen = window.convertToScreen(background.convert(background.bounds, to: nil))
+        let start = NSPoint(x: screenPoint.x - onScreen.minX, y: screenPoint.y - onScreen.minY)
+        let card = style.onDark ? NSColor(white: 0.24, alpha: 0.96) : NSColor(white: 1, alpha: 0.96)
+        let frames = Motion.rippleFrames(over: base, size: size, from: start, cornerRadius: Tokens.Radius.tabRow, ink: ink, card: card)
+        // Plays once (0.75 s), then stops: a drag picture can't be animated by the window server.
+        Task {
+            for frame in frames {
+                let image = NSImage(cgImage: frame, size: size)
+                session.enumerateDraggingItems(options: [], for: nil, classes: [NSPasteboardItem.self], searchOptions: [:]) { item, _, _ in
+                    // Where the card is now; only its picture changes.
+                    item.setDraggingFrame(NSRect(origin: item.draggingFrame.origin, size: size), contents: image)
+                }
+                try? await Task.sleep(for: .seconds(Motion.rippleLength / Double(frames.count)))
+            }
+        }
+    }
+
+    private func bitmap(of rect: NSRect) -> CGImage? {
+        guard rect.width > 0, let rep = bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+        cacheDisplay(in: rect, to: rep)
+        return rep.cgImage
     }
 
     /// The pane's tab under `point` (in this cell), for split rows.
@@ -1316,28 +1420,20 @@ final class TabCell: NSTableCellView {
         icon.layer?.cornerRadius = 3.5
     }
 
-    func configureNewTab(style: SidebarStyle) {
-        iconLeading?.constant = 10
-        isSplitRow = false; segments.isHidden = true; icon.isHidden = false; icon.alphaValue = 1; label.isHidden = false
-        selected = false
-        self.style = style
-        label.stringValue = "New Tab"
-        label.textColor = Tokens.secondaryInk
-        label.font = .systemFont(ofSize: style.fontSize)
-        background.layer?.backgroundColor = NSColor.clear.cgColor
-        background.layer?.shadowOpacity = 0
-        icon.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
-        icon.contentTintColor = Tokens.secondaryInk
-        icon.layer?.backgroundColor = nil
-        audio.isHidden = true
-        alphaValue = 1
-        currentURL = nil
-        onClose = nil
-        onHover = nil
-        toolTip = "New Tab (⌘T)"
-        setAccessibilityLabel("New Tab")   // reused cells would otherwise keep a closed tab's title
-        setAccessibilitySelected(false)
-        setAccessibilityCustomActions(nil)
+    override func layout() {
+        super.layout()
+        guard let tree else { return }
+        // Runs through the gap to the next row; stops a little short at both ends of the group.
+        let top: CGFloat = tree.index == 0 ? 3 : -1, bottom: CGFloat = tree.index == tree.count - 1 ? 10 : -1
+        // Round only where the line really starts and ends, or every row shows a seam.
+        var ends: CACornerMask = []
+        if tree.index == 0 { ends.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
+        if tree.index == tree.count - 1 { ends.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
+        treeLine.maskedCorners = ends
+        treeLine.frame = NSRect(x: 19, y: bottom, width: 2, height: bounds.height - top - bottom)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            treeLine.colors = [tree.color(at: tree.index + 1).cgColor, tree.color(at: tree.index).cgColor]
+        }
     }
 
     override func updateTrackingAreas() {
@@ -1366,22 +1462,25 @@ final class TabCell: NSTableCellView {
     @objc private func closeClicked() { if isSplitRow { onSeparate?() } else { onClose?() } }
 }
 
-/// A folder row: folder glyph (filled when open) and its name, editable in place.
+/// A group or folder heading: a line icon and its name, editable in place. The user's
+/// own folders also get a chevron.
 final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     static let id = NSUserInterfaceItemIdentifier("FolderCell")
     private let glyph = NSImageView()
     private let name = NSTextField(string: "")
-    private let count = NSTextField(labelWithString: "")
+    private let chevron = NSImageView()
     private let closeButton = NSButton()
     var onRename: ((String) -> Void)?
     var onClose: (() -> Void)?
     private var originalName = ""
+    private var isUserFolder = false
+    private var expanded: Bool?
+    private var hovering = false { didSet { showTrailing() } }
 
     init() {
         super.init(frame: .zero)
         identifier = FolderCell.id
-        glyph.symbolConfiguration = .init(pointSize: 13, weight: .regular)   // Notion's thin line icons
-        glyph.contentTintColor = Tokens.secondaryInk
+        glyph.contentTintColor = .labelColor
         glyph.imageScaling = .scaleProportionallyDown
         name.isBordered = false
         name.drawsBackground = false
@@ -1391,8 +1490,11 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         name.lineBreakMode = .byTruncatingTail
         name.delegate = self
         name.cell?.usesSingleLineMode = true
-        count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        count.textColor = Tokens.tertiaryInk
+        chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+        chevron.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        chevron.contentTintColor = Tokens.secondaryInk
+        chevron.alphaValue = 0.7
+        chevron.wantsLayer = true
         closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Group")
         closeButton.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         closeButton.isBordered = false
@@ -1400,22 +1502,26 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         closeButton.toolTip = "Close the group and its tabs (⇧⌘T reopens them)"
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
-        for v in [glyph, name, count, closeButton] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        for v in [glyph, name, chevron, closeButton] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             closeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             closeButton.widthAnchor.constraint(equalToConstant: 18),
             glyph.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             glyph.centerYAnchor.constraint(equalTo: centerYAnchor),
-            glyph.widthAnchor.constraint(equalToConstant: Tokens.Size.favicon),
-            glyph.heightAnchor.constraint(equalToConstant: Tokens.Size.favicon),
+            glyph.widthAnchor.constraint(equalToConstant: 20),
+            glyph.heightAnchor.constraint(equalToConstant: 20),
             name.leadingAnchor.constraint(equalTo: glyph.trailingAnchor, constant: 10),
             name.centerYAnchor.constraint(equalTo: centerYAnchor),
-            count.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 6),
-            count.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -4),
-            count.centerYAnchor.constraint(equalTo: centerYAnchor),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: closeButton.leadingAnchor, constant: -4),
+            chevron.centerXAnchor.constraint(equalTo: closeButton.centerXAnchor),
+            chevron.centerYAnchor.constraint(equalTo: centerYAnchor),
+            chevron.widthAnchor.constraint(equalToConstant: 16),
+            chevron.heightAnchor.constraint(equalToConstant: 16),
         ])
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+        showTrailing()
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -1423,20 +1529,38 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
         // A child tab's title or progress tick reconfigures this row; don't wipe a rename in progress.
         if name.currentEditor() == nil { name.stringValue = f.name }
         originalName = f.name
-        name.font = .systemFont(ofSize: style.fontSize)
+        name.font = .systemFont(ofSize: style.fontSize, weight: .medium)
         name.textColor = .labelColor
-        // Folders made before category emoji (old by-site groups, hand-made ones) borrow the
-        // emoji of their name's or their tabs' category, else a plain folder emoji.
-        let icon = f.icon
-            ?? BrowserStore.category(for: URL(string: "https://" + f.name))?.icon
-            ?? f.children.lazy.compactMap { BrowserStore.category(for: $0.url)?.icon }.first
-            ?? "📁"
-        glyph.image = NSImage.spaceIcon(icon, pointSize: 13)   // a symbol or an emoji
-        // When collapsed, how many tabs it holds; when open the children speak for themselves.
-        count.stringValue = f.expanded || f.children.isEmpty ? "" : "\(f.children.count)"
-        toolTip = f.expanded ? "Click to collapse" : "Click to expand"
-        setAccessibilityLabel("\(f.name) folder, \(f.children.count) tabs, \(f.expanded ? "expanded" : "collapsed")")
+        isUserFolder = LineIcons.groupName(of: f) == nil
+        glyph.image = LineIcons.icon(for: f)
+        turnChevron(open: f.expanded)
+        showTrailing()
+        let tabs = f.children.count == 1 ? "1 tab" : "\(f.children.count) tabs"
+        toolTip = "\(f.name), \(tabs)"
+        setAccessibilityLabel("\(f.name) folder, \(tabs), \(f.expanded ? "expanded" : "collapsed")")
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "Close Group") { [weak self] in self?.onClose?(); return true }])
     }
+
+    /// A tab was dropped in: the folder gives a small hop.
+    func received() { Motion.pop(glyph, from: 1.35, damping: 0.4) }
+
+    /// The picture changes and the turn is only an animation: AppKit resets a transform left on a view's layer.
+    private func turnChevron(open: Bool) {
+        let old = expanded
+        expanded = open
+        guard old != open else { return }
+        chevron.image = NSImage(systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        guard old != nil, Motion.on else { return }
+        let from = Motion.aboutCentre(CGSize(width: 16, height: 16), CATransform3DMakeRotation(open ? .pi / 2 : -.pi / 2, 0, 0, 1))
+        chevron.layer?.add(Motion.spring("transform", from: from, to: CATransform3DIdentity), forKey: "turn")
+    }
+
+    private func showTrailing() {
+        closeButton.isHidden = !hovering
+        chevron.isHidden = hovering || !isUserFolder
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
 
     func beginEditing() {
         name.isEditable = true
@@ -1465,101 +1589,135 @@ final class FolderCell: NSTableCellView, NSTextFieldDelegate {
     }
 }
 
+/// "Today" over the loose tabs, with Clear at the other end.
 final class DividerCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("DividerCell")
-    let label = NSTextField(labelWithString: "Today")
+    private let label = NSTextField(labelWithString: "Today")
+    private let clear = NSButton(title: "Clear", target: nil, action: nil)
+    var onClear: (() -> Void)?
+    func configure(visible: Bool, canClear: Bool) {
+        label.isHidden = !visible
+        clear.isHidden = !visible || !canClear
+    }
     init() {
         super.init(frame: .zero)
         identifier = DividerCell.id
-        label.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        label.font = .systemFont(ofSize: 12, weight: .medium)
         label.textColor = Tokens.secondaryInk
-        // A group header, not a rule; "Clear" lives on the space heading.
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
+        clear.isBordered = false
+        clear.font = .systemFont(ofSize: 12)
+        clear.contentTintColor = Tokens.secondaryInk
+        clear.target = self
+        clear.action = #selector(clearClicked)
+        clear.toolTip = "Close every open tab in this space, groups included (undo with ⇧⌘T)"
+        clear.setAccessibilityLabel("Clear today's tabs")
+        for v in [label, clear] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            clear.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            clear.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
+    @objc private func clearClicked() { onClear?() }
 }
 
-/// The compact address: shield, host, then pinned extension buttons at the
-/// trailing edge. Clicking the address opens the palette.
+/// The address: just the site's name at rest. Site settings and reload appear on
+/// hover; an insecure page keeps its warning.
 final class URLPill: NSView {
     var onClick: (() -> Void)?
     var onShieldClick: (() -> Void)?
     var onReader: (() -> Void)?
-    private lazy var readerButton: NSButton = {
-        let b = NSButton(image: NSImage(systemSymbolName: "book", accessibilityDescription: "Reader")!, target: self, action: #selector(readerClicked))
-        b.isBordered = false
-        b.symbolConfiguration = .init(pointSize: 12, weight: .regular)
-        b.contentTintColor = Tokens.secondaryInk
-        b.toolTip = "Reader (⇧⌘R)"
-        b.isHidden = true
-        return b
-    }()
-    @objc private func readerClicked() { onReader?() }
-    func setReaderAvailable(_ on: Bool) {
-        if readerButton.superview == nil { accessories.insertArrangedSubview(readerButton, at: 0) }
-        readerButton.isHidden = !on
-    }
-    private let shield = NSImageView()
+    var onReload: (() -> Void)?
+    private lazy var readerButton = button("book", "Reader (⇧⌘R)", #selector(readerClicked))
+    private lazy var shield = button("shield", "Site settings", #selector(shieldClicked))
+    private lazy var reload = button("arrow.clockwise", "Reload (⌘R)", #selector(reloadClicked))
     private let host = NSTextField(labelWithString: "")
     private let accessories = NSStackView()
-    private var style = SidebarStyle()
-    /// Set when the pill sits in the strip above the page: a pastel wash, no edge.
-    var wide = false { didSet { layer?.cornerRadius = wide ? Tokens.Radius.control : Tokens.Radius.tile; needsDisplay = true } }
+    private var readerAvailable = false
+    private var hovering = false { didSet { showButtons() } }
+
+    private struct Shown: Equatable { var host = "", secure = true, blocker = false, loading = false, style = SidebarStyle() }
+    private var shown = Shown()
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Tokens.Radius.tile
         layer?.cornerCurve = .continuous
-        shield.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
-        host.font = .systemFont(ofSize: 12.5)
+        host.font = .systemFont(ofSize: 13)
         host.lineBreakMode = .byTruncatingMiddle
-        host.textColor = .labelColor
+        host.textColor = Tokens.secondaryInk
         accessories.orientation = .horizontal
         accessories.spacing = 2
-        for v in [shield, host, accessories] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        for v in [host, accessories] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         host.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
-            shield.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            shield.centerYAnchor.constraint(equalTo: centerYAnchor),
-            host.leadingAnchor.constraint(greaterThanOrEqualTo: shield.trailingAnchor, constant: 8),
+            host.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11),
             host.trailingAnchor.constraint(lessThanOrEqualTo: accessories.leadingAnchor, constant: -6),
             host.centerYAnchor.constraint(equalTo: centerYAnchor),
-            accessories.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+            accessories.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             accessories.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        // Centred like a title; slides left when the host is long.
-        host.centerXAnchor.constraint(equalTo: centerXAnchor).withPriority(.defaultLow).isActive = true
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("Address. Click to search or enter a URL.")
+        setAccessibilityCustomActions([
+            NSAccessibilityCustomAction(name: "Site settings") { [weak self] in self?.shieldClicked(); return true },
+            NSAccessibilityCustomAction(name: "Reload") { [weak self] in self?.reloadClicked(); return true },
+        ])
         toolTip = "Search or enter address (⌘L)"
+        setAccessories([])
+        showButtons()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private var lastUpdate: (String, Bool, Bool, Double, SidebarStyle)?
+    private func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
+        let b = PressButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: self, action: action)
+        b.isBordered = false
+        b.symbolConfiguration = .init(pointSize: 12, weight: .regular)
+        b.contentTintColor = Tokens.secondaryInk
+        b.toolTip = tip
+        b.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        return b
+    }
+    @objc private func readerClicked() { onReader?() }
+    @objc private func shieldClicked() { if !shown.host.isEmpty { onShieldClick?() } }
+    @objc private func reloadClicked() { if !shown.loading { Motion.spin(reload, by: -2 * .pi) }; onReload?() }
+    func setReaderAvailable(_ on: Bool) { readerAvailable = on; showButtons() }
 
-    func update(host text: String, secure: Bool, blocker: Bool, hue: Double, style: SidebarStyle) {
-        if let l = lastUpdate, l.0 == text, l.1 == secure, l.2 == blocker, l.3 == hue, l.4 == style { return }
-        lastUpdate = (text, secure, blocker, hue, style)
-        self.style = style
-        host.stringValue = text.isEmpty ? "Search or enter address" : text
-        host.textColor = text.isEmpty ? Tokens.secondaryInk : .labelColor
-        let symbol = !secure && !text.isEmpty ? "exclamationmark.shield" : (blocker ? "checkmark.shield" : "shield")
-        shield.image = NSImage(systemSymbolName: symbol, accessibilityDescription: secure ? "Secure" : "Not secure")
-        shield.contentTintColor = !secure && !text.isEmpty ? .systemOrange : Tokens.secondaryInk
+    private var insecure: Bool { !shown.secure && !shown.host.isEmpty }
+    private func showButtons() {
+        readerButton.isHidden = !readerAvailable
+        shield.isHidden = !(insecure || hovering && !shown.host.isEmpty)
+        reload.isHidden = onReload == nil || !hovering || shown.host.isEmpty
+    }
+
+    func update(host text: String, secure: Bool, blocker: Bool, loading: Bool, style: SidebarStyle) {
+        let new = Shown(host: text, secure: secure, blocker: blocker, loading: loading, style: style)
+        guard new != shown || host.stringValue.isEmpty else { return }
+        shown = new
+        let name = text.isEmpty ? "Search or enter address" : text
+        if host.stringValue != name { Motion.crossfade(host) }
+        host.stringValue = name
+        let symbol = insecure ? "exclamationmark.shield" : (blocker ? "checkmark.shield" : "shield")
+        shield.image = NSImage(systemSymbolName: symbol, accessibilityDescription: insecure ? "Not secure" : "Secure")
+        shield.contentTintColor = insecure ? .systemOrange : Tokens.secondaryInk
+        shield.toolTip = insecure ? "Not secure. Site settings" : "Site settings"
+        reload.image = NSImage(systemSymbolName: loading ? "xmark" : "arrow.clockwise", accessibilityDescription: loading ? "Stop" : "Reload")
+        reload.toolTip = loading ? "Stop" : "Reload (⌘R)"
+        showButtons()
         needsDisplay = true
     }
 
     /// Same buttons in the same order stay put (moving an anchor view closes
     /// any popover shown from it).
     func setAccessories(_ views: [NSView]) {
-        let views = [readerButton] + views   // the reader button always leads
+        let views = [readerButton] + views + [shield, reload]
         if accessories.arrangedSubviews.count == views.count,
            zip(accessories.arrangedSubviews, views).allSatisfy({ $0 === $1 }) { return }
         accessories.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -1568,19 +1726,25 @@ final class URLPill: NSView {
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = (wide ? (style.onDark ? NSColor.white.withAlphaComponent(0.07) : Tokens.accent(hue: style.hue).withAlphaComponent(0.09)) : style.pillFill).cgColor
-        layer?.borderColor = style.hairline.cgColor
-        layer?.borderWidth = wide ? 0 : 0.5
+        layer?.backgroundColor = shown.style.pillFill.cgColor
+        layer?.borderColor = shown.style.hairline.cgColor
+        layer?.borderWidth = 0.5
     }
 
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
     override func mouseDown(with event: NSEvent) {
-        // Clicks on an extension button go to the button, not the palette.
+        // Clicks between the buttons don't open the palette.
         let p = convert(event.locationInWindow, from: nil)
         if accessories.frame.contains(p), accessories.arrangedSubviews.contains(where: { !$0.isHidden }) { return }
-        if shield.frame.insetBy(dx: -6, dy: -8).contains(p), !host.stringValue.isEmpty, lastUpdate?.0.isEmpty == false { onShieldClick?(); return }
         onClick?()
     }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+    override func accessibilityPerformPress() -> Bool { onClick?(); return true }
+    override func resetCursorRects() {
+        var r = bounds
+        if accessories.frame.width > 0 { r.size.width = accessories.frame.minX }
+        addCursorRect(r, cursor: .iBeam)
+    }
 }
 
 final class FavoriteTile: NSView {
@@ -1641,7 +1805,7 @@ final class FavoriteTile: NSView {
     override func updateLayer() {
         // Bare icons at rest (twelve filled cards read as clutter); a wash on hover, pastel when selected.
         layer?.backgroundColor = (selected ? style.selectionFill : hovering ? style.hoverFill : .clear).cgColor
-        Tokens.Elevation.apply(Tokens.Elevation.row, to: layer, visible: selected && !style.onDark)
+        Tokens.Elevation.apply(Tokens.Elevation.row, to: layer, visible: selected)
         let edge = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         layer?.borderColor = style.hairline.cgColor
         layer?.borderWidth = edge ? 0.5 : 0
@@ -1655,57 +1819,8 @@ final class FavoriteTile: NSView {
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
 
-    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func mouseDown(with event: NSEvent) { Motion.pop(self, from: 0.86, damping: 0.45); onClick?() }
     override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
-}
-
-/// A space in the bottom bar: its icon on a soft pastel square when current, the
-/// bare icon otherwise (a faint square on hover).
-final class SpaceChip: NSView {
-    var onClick: (() -> Void)?
-    private let icon = NSImageView()
-    private var isOn = false
-    private var hovering = false
-    private var hue: Double = 0.48
-    private var onDark = false
-
-    init() {
-        super.init(frame: .zero)
-        wantsLayer = true
-        translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 32).isActive = true
-        heightAnchor.constraint(equalToConstant: 32).isActive = true
-        layer?.cornerRadius = Tokens.Radius.tabRow
-        layer?.cornerCurve = .continuous
-        icon.symbolConfiguration = .init(pointSize: 16, weight: .medium)
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(icon)
-        NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: centerXAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor)])
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityRole(.button)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() {
-        let fill: NSColor = isOn ? Tokens.selectionFill(hue: hue) : (hovering ? Tokens.Surface.quiet(onDark: onDark) : .clear)
-        layer?.backgroundColor = fill.cgColor
-        icon.contentTintColor = Tokens.accent(hue: hue)
-    }
-    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
-
-    func set(page: SidebarState.Page, on: Bool, style: SidebarStyle) {
-        hue = Tokens.accentHue
-        onDark = style.onDark
-        icon.image = NSImage.spaceIcon(page.icon, pointSize: 17)
-        isOn = on
-        needsDisplay = true
-        toolTip = page.name
-        setAccessibilityLabel(on ? "\(page.name), current space" : "Switch to \(page.name)")
-    }
-
-    override func mouseDown(with event: NSEvent) { onClick?() }
 }
 
 // MARK: - Swipe plumbing
@@ -1744,55 +1859,53 @@ final class SwipeAwareScrollView: NSScrollView {
     }
 }
 
-/// The player for media in a background tab, on a pastel card: artwork beside the title,
-/// a progress bar with times, then skip / play / skip / PiP.
+/// What's playing. A small row when the tabs need the space; big artwork above the
+/// same row when there's room (the sidebar decides, see `fitPlayer`).
 final class NowPlayingStrip: NSView {
     var onToggle: (() -> Void)?
     var onPiP: (() -> Void)?
     var onOpen: (() -> Void)?
     var onSeek: ((Double) -> Void)?
+    /// Artwork arrives after the strip is shown; the sidebar re-checks the room then.
+    var onArtworkLoaded: (() -> Void)?
+    private(set) var isExpanded = false
 
+    private let artBox = NSView()         // carries the shadow; `art` inside is clipped
     private let art = NSView()            // artwork, cropped to fill
     private let favicon = NSImageView()   // shown in the art tile until artwork loads
     private let title = NSTextField(labelWithString: "")
     private let host = NSTextField(labelWithString: "")
     private let track = ProgressTrack()
-    private let elapsedLabel = NSTextField(labelWithString: "")
-    private let remainingLabel = NSTextField(labelWithString: "")
-    private let back = NowPlayingStrip.control("gobackward.15", "Back 15 Seconds")
     private let play = NowPlayingStrip.control("pause.fill", "Pause")
+    private let back = NowPlayingStrip.control("gobackward.15", "Back 15 Seconds")
     private let forward = NowPlayingStrip.control("goforward.15", "Forward 15 Seconds")
     private let pip = NowPlayingStrip.control("pip.enter", "Picture in Picture")
     private var lastArtwork: URL?
-    private var hasArtwork = false
+    private var artSize: NSSize?
     private var np: NowPlaying?
     private var style = SidebarStyle()
     private var ticker: Timer?
-    private var showsProgress: Bool { (np?.duration ?? 0) > 0 }
-
-    private var trackTopC: NSLayoutConstraint!, timesHC: NSLayoutConstraint!, ctrlTopC: NSLayoutConstraint!
+    private var hovering = false { didSet { showControls() } }
+    private var showsProgress: Bool { isExpanded && (np?.duration ?? 0) > 0 }
+    private var compact: [NSLayoutConstraint] = [], expanded: [NSLayoutConstraint] = []
+    private var artHeightC: NSLayoutConstraint!
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Tokens.Radius.tile + 2
-        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = false
+        artBox.wantsLayer = true
+        artBox.layer?.masksToBounds = false
         art.wantsLayer = true
-        art.layer?.cornerRadius = 6
         art.layer?.cornerCurve = .continuous
         art.layer?.masksToBounds = true
         art.layer?.contentsGravity = .resizeAspectFill
         favicon.imageScaling = .scaleProportionallyUpOrDown
         title.lineBreakMode = .byTruncatingTail
-        title.font = .systemFont(ofSize: 12, weight: .semibold)
+        title.font = .systemFont(ofSize: 13, weight: .medium)
         host.lineBreakMode = .byTruncatingTail
-        host.font = .systemFont(ofSize: 10.5)
+        host.font = .systemFont(ofSize: 12)
         host.textColor = Tokens.secondaryInk
-        for l in [elapsedLabel, remainingLabel] {
-            l.textColor = Tokens.secondaryInk
-            l.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
-        }
-        remainingLabel.alignment = .right
         let text = NSStackView(views: [title, host])
         text.orientation = .vertical
         text.alignment = .leading
@@ -1801,106 +1914,153 @@ final class NowPlayingStrip: NSView {
         play.target = self; play.action = #selector(toggle)
         forward.target = self; forward.action = #selector(skipForward)
         pip.target = self; pip.action = #selector(pipTapped)
-        let controls = NSStackView(views: [back, play, forward, pip])
-        controls.distribution = .equalCentering
-        for v in [art, text, track, elapsedLabel, remainingLabel, controls] as [NSView] {
+        // Play sits last so it doesn't move when the others appear on hover.
+        let controls = NSStackView(views: [pip, back, forward, play])
+        controls.spacing = 2
+        controls.setHuggingPriority(.defaultHigh, for: .horizontal)   // a short title must not leave them mid-row
+        for v in [artBox, text, track, controls] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v)
         }
+        art.translatesAutoresizingMaskIntoConstraints = false
+        artBox.addSubview(art)
         favicon.translatesAutoresizingMaskIntoConstraints = false
         art.addSubview(favicon)
-        // Compact: art, text and controls on one row; times flank the bar on a second row.
-        trackTopC = track.topAnchor.constraint(equalTo: art.bottomAnchor, constant: 8)
-        timesHC = bottomAnchor.constraint(equalTo: elapsedLabel.bottomAnchor, constant: 7)
-        ctrlTopC = bottomAnchor.constraint(equalTo: art.bottomAnchor, constant: 8)
-        let pad: CGFloat = 8
-        controls.spacing = 2
-        controls.distribution = .fill
-        NSLayoutConstraint.activate([
-            trackTopC,
-            art.topAnchor.constraint(equalTo: topAnchor, constant: pad),
-            art.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
-            art.widthAnchor.constraint(equalToConstant: 30),
-            art.heightAnchor.constraint(equalTo: art.widthAnchor),
+        artHeightC = artBox.heightAnchor.constraint(equalToConstant: 100)
+        compact = [
+            artBox.widthAnchor.constraint(equalToConstant: 34),
+            artBox.heightAnchor.constraint(equalToConstant: 34),
+            artBox.bottomAnchor.constraint(equalTo: bottomAnchor),
+            text.leadingAnchor.constraint(equalTo: artBox.trailingAnchor, constant: 10),
+            text.centerYAnchor.constraint(equalTo: artBox.centerYAnchor),
+        ]
+        expanded = [
+            artHeightC,
+            artBox.trailingAnchor.constraint(equalTo: trailingAnchor),
+            text.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            text.topAnchor.constraint(equalTo: artBox.bottomAnchor, constant: 12),
+            track.topAnchor.constraint(equalTo: text.bottomAnchor, constant: 8),
+            track.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ]
+        NSLayoutConstraint.activate(compact + [
+            artBox.topAnchor.constraint(equalTo: topAnchor),
+            artBox.leadingAnchor.constraint(equalTo: leadingAnchor),
+            art.topAnchor.constraint(equalTo: artBox.topAnchor), art.bottomAnchor.constraint(equalTo: artBox.bottomAnchor),
+            art.leadingAnchor.constraint(equalTo: artBox.leadingAnchor), art.trailingAnchor.constraint(equalTo: artBox.trailingAnchor),
             favicon.widthAnchor.constraint(equalToConstant: 16),
             favicon.heightAnchor.constraint(equalTo: favicon.widthAnchor),
             favicon.centerXAnchor.constraint(equalTo: art.centerXAnchor),
             favicon.centerYAnchor.constraint(equalTo: art.centerYAnchor),
-            text.leadingAnchor.constraint(equalTo: art.trailingAnchor, constant: 8),
-            text.centerYAnchor.constraint(equalTo: art.centerYAnchor),
             controls.leadingAnchor.constraint(equalTo: text.trailingAnchor, constant: 6),
-            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(pad - 2)),
-            controls.centerYAnchor.constraint(equalTo: art.centerYAnchor),
+            controls.trailingAnchor.constraint(equalTo: trailingAnchor),
+            controls.centerYAnchor.constraint(equalTo: text.centerYAnchor),
             controls.heightAnchor.constraint(equalToConstant: 24),
             track.heightAnchor.constraint(equalToConstant: 3),
-            elapsedLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
-            elapsedLabel.centerYAnchor.constraint(equalTo: track.centerYAnchor),
-            track.leadingAnchor.constraint(equalTo: elapsedLabel.trailingAnchor, constant: 6),
-            track.trailingAnchor.constraint(equalTo: remainingLabel.leadingAnchor, constant: -6),
-            remainingLabel.centerYAnchor.constraint(equalTo: track.centerYAnchor),
-            remainingLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad),
+            track.leadingAnchor.constraint(equalTo: leadingAnchor),
+            track.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
         for b in [back, play, forward, pip] { b.widthAnchor.constraint(equalToConstant: 22).isActive = true }
-        for l in [elapsedLabel, remainingLabel] {
-            l.setContentHuggingPriority(.required, for: .horizontal)
-            l.setContentCompressionResistancePriority(.required, for: .horizontal)
-        }
-        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        host.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for v in [text, title, host] as [NSView] { v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
         setAccessibilityRole(.group)
         setAccessibilityLabel("Now playing")
-        applyLayout()
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+        showControls()
+        styleArt()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     private static func control(_ symbol: String, _ label: String) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(), target: nil, action: nil)
+        let b = PressButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(), target: nil, action: nil)
         b.isBordered = false
         b.bezelStyle = .accessoryBarAction
         b.imageScaling = .scaleNone
         b.contentTintColor = .labelColor
-        b.symbolConfiguration = .init(pointSize: symbol == "pause.fill" ? 14 : 11, weight: symbol == "pause.fill" ? .bold : .semibold)
+        b.symbolConfiguration = .init(pointSize: symbol == "pause.fill" ? 14 : 11, weight: .semibold)
         b.toolTip = label
         b.setAccessibilityLabel(label)
         return b
     }
 
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    /// Skip and picture in picture wait for the pointer; VoiceOver gets them as actions.
+    private func showControls() {
+        let video = np?.hasVideo == true
+        back.isHidden = !hovering
+        forward.isHidden = !hovering
+        pip.isHidden = !hovering || !video
+        var actions = [
+            NSAccessibilityCustomAction(name: "Back 15 Seconds") { [weak self] in self?.skipBack(); return true },
+            NSAccessibilityCustomAction(name: "Forward 15 Seconds") { [weak self] in self?.skipForward(); return true },
+        ]
+        if video { actions.append(NSAccessibilityCustomAction(name: "Picture in Picture") { [weak self] in self?.pipTapped(); return true }) }
+        setAccessibilityCustomActions(actions)
+    }
+
     // MARK: Size
 
-    private func applyLayout() {
-        timesHC.isActive = showsProgress
-        ctrlTopC.isActive = !showsProgress
+    /// Square for music, 16:9 for video; 0 when there's no artwork to show.
+    func artHeight(forWidth width: CGFloat) -> CGFloat {
+        guard let artSize, width > 0 else { return 0 }
+        let wide = np?.hasVideo == true || artSize.width > artSize.height * 1.2
+        return (wide ? width * 9 / 16 : width).rounded()
+    }
+
+    /// Call inside an animation group; the caller lays out.
+    func setExpanded(_ on: Bool) {
+        isExpanded = on
+        artHeightC.constant = artHeight(forWidth: bounds.width)
+        NSLayoutConstraint.deactivate(on ? compact : expanded)
+        NSLayoutConstraint.activate(on ? expanded : compact)
+        styleArt()
+        tick()
+        updateTicker()
+    }
+
+    private func styleArt() {
+        art.layer?.cornerRadius = isExpanded ? Tokens.Radius.contentCard : 7
         track.isHidden = !showsProgress
-        elapsedLabel.isHidden = !showsProgress
-        remainingLabel.isHidden = !showsProgress
+        Tokens.Elevation.apply(Tokens.Elevation.art, to: artBox.layer, visible: isExpanded)
+    }
+
+    override func layout() {
+        super.layout()
+        if isExpanded { artHeightC.constant = artHeight(forWidth: bounds.width) }   // the sidebar was resized
     }
 
     // MARK: Content
 
     func update(_ np: NowPlaying, style: SidebarStyle) {
-        let hadProgress = showsProgress
         self.np = np
         self.style = style
-        if np.artwork == nil { hasArtwork = false; art.layer?.contents = nil }
+        if np.artwork == nil, artSize != nil {
+            artSize = nil
+            art.layer?.contents = nil
+            onArtworkLoaded?()
+        }
+        if title.stringValue != np.title { Motion.crossfade(title) }
         title.stringValue = np.title
         host.stringValue = np.artist.isEmpty ? (np.url?.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "") : np.artist
         favicon.image = Favicons.shared.cached(for: np.url) ?? Favicons.placeholder()
-        favicon.isHidden = hasArtwork
+        favicon.isHidden = artSize != nil
         if let url = np.artwork, url != lastArtwork {
             Artwork.load(url) { [weak self] image in
                 guard let self, let image, self.lastArtwork == url else { return }
-                self.hasArtwork = true
+                self.artSize = image.size
+                Motion.crossfade(self.art, duration: 0.35)
                 self.art.layer?.contents = image
                 self.favicon.isHidden = true
+                self.needsLayout = true
+                self.onArtworkLoaded?()
             }
         }
         lastArtwork = np.artwork
         play.image = NSImage(systemSymbolName: np.playing ? "pause.fill" : "play.fill", accessibilityDescription: np.playing ? "Pause" : "Play")
         play.toolTip = np.playing ? "Pause" : "Play"
         play.setAccessibilityLabel(play.toolTip)
-        pip.isHidden = !np.hasVideo
-        if hadProgress != showsProgress { applyLayout() }
+        showControls()
+        track.isHidden = !showsProgress
         tick()
         updateTicker()
         needsDisplay = true
@@ -1908,13 +2068,10 @@ final class NowPlayingStrip: NSView {
 
     private func tick() {
         guard let np, np.duration > 0 else { return }
-        let t = np.position()
-        track.fraction = t / np.duration
-        elapsedLabel.stringValue = Self.clock(t)
-        remainingLabel.stringValue = "-" + Self.clock(np.duration - t)
+        track.fraction = np.position() / np.duration
     }
 
-    /// A one-second tick only while something plays and the card is on screen.
+    /// A one-second tick only while something plays and the bar is on screen.
     private func updateTicker() {
         let wanted = np?.playing == true && showsProgress && window != nil && !isHidden
         if wanted, ticker == nil {
@@ -1931,21 +2088,15 @@ final class NowPlayingStrip: NSView {
     override func viewDidHide() { super.viewDidHide(); updateTicker() }
     override func viewDidUnhide() { super.viewDidUnhide(); tick(); updateTicker() }
 
-    static func clock(_ seconds: Double) -> String {
-        let s = Int(max(seconds, 0).rounded(.down))
-        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
-    }
-
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = style.selectionFill.cgColor
         art.layer?.backgroundColor = style.tileFill.cgColor
         track.trackColor = NSColor.labelColor.withAlphaComponent(0.14)
         track.fillColor = NSColor.labelColor.withAlphaComponent(0.7)
     }
 
     override func mouseDown(with event: NSEvent) { onOpen?() }
-    @objc private func toggle() { onToggle?() }
+    @objc private func toggle() { Motion.pop(play, from: 0.7, damping: 0.45); onToggle?() }
     @objc private func pipTapped() { onPiP?() }
     @objc private func skipBack() { onSeek?(-15) }
     @objc private func skipForward() { onSeek?(15) }

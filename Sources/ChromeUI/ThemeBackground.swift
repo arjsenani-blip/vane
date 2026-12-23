@@ -18,8 +18,8 @@ public final class ThemeBackgroundView: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         for g in [base, incoming] {
-            g.startPoint = CGPoint(x: 0.5, y: 1)   // top (layer y is up)
-            g.endPoint = CGPoint(x: 0.5, y: 0)
+            g.startPoint = CGPoint(x: 0.37, y: 1)   // top, leaning right on the way down (layer y is up)
+            g.endPoint = CGPoint(x: 0.63, y: 0)
             g.actions = ["colors": NSNull(), "opacity": NSNull(), "bounds": NSNull(), "position": NSNull()]
             layer?.addSublayer(g)
         }
@@ -104,7 +104,7 @@ public final class ThemeBackgroundView: NSView {
             // Gradient off: the flat cream (or warm charcoal) frame, not the system grey.
             let c = isDark ? Tokens.Surface.darkBackdrop : Tokens.Surface.lightBackdrop
             let plain = NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1).cgColor
-            base.colors = [plain, plain]
+            base.colors = [plain, plain, plain]
             incoming.opacity = 0
             grain.opacity = 0
             return
@@ -116,31 +116,12 @@ public final class ThemeBackgroundView: NSView {
 
     private var isDark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
 
-    /// The theme's stops mixed toward the system background by its intensity.
-    /// In dark mode light themes are deepened so the frame never glares.
-    func colors(for theme: SpaceTheme) -> [CGColor] {
-        [resolved(theme.top, theme), resolved(theme.bottom, theme)].map {
-            NSColor(srgbRed: $0.r, green: $0.g, blue: $0.b, alpha: 1).cgColor
-        }
-    }
-
-    func resolved(_ c: ThemeColor, _ theme: SpaceTheme) -> ThemeColor {
-        Self.frameColor(c, theme, dark: isDark)
-    }
-
-    /// One stop of the frame as the window draws it; Settings previews use the same rule.
-    nonisolated public static func frameColor(_ c: ThemeColor, _ theme: SpaceTheme, dark: Bool) -> ThemeColor {
-        if dark { return Tokens.Surface.darkBackdrop }   // plain black in every space
-        // A flat cream frame with only a hint of the space's colour.
-        // Deliberately dark themes (Midnight, Forest) keep their depth.
-        let strength = c.brightness > 0.45 ? Tokens.Surface.lightThemeStrength : 1
-        return Tokens.Surface.lightBackdrop.mixed(with: c, theme.intensity * strength)
+    private func colors(for theme: SpaceTheme) -> [CGColor] {
+        theme.frameStops(dark: isDark).map { NSColor(srgbRed: $0.r, green: $0.g, blue: $0.b, alpha: 1).cgColor }
     }
 
     /// The colour text sits on (the gradient's middle), for choosing light or dark text.
-    public func middle(of theme: SpaceTheme) -> ThemeColor {
-        resolved(theme.top, theme).mixed(with: resolved(theme.bottom, theme), 0.5)
-    }
+    public func middle(of theme: SpaceTheme) -> ThemeColor { theme.frameStops(dark: isDark)[1] }
 
     private func grainOpacity(_ theme: SpaceTheme) -> Float {
         theme.grain && enabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? Tokens.Surface.grain(dark: isDark) : 0

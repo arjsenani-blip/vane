@@ -112,8 +112,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var sideItem: NSSplitViewItem!
     private var cardTopToContainer: NSLayoutConstraint!
     private var cardTopToBar: NSLayoutConstraint!
-    private var addressPill: NSView!
-    /// The address, centred in a slim strip above the page (sidebar layout only).
     /// Vertical sidebar (default) or tabs on top.
     var tabsOnTop: Bool {
         get { UserDefaults.standard.bool(forKey: "tabsOnTop") }
@@ -187,16 +185,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         ])
         cardTopToContainer = panes.topAnchor.constraint(equalTo: container.topAnchor, constant: inset)
         cardTopToBar = panes.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 0)
-        // The address, full width in a slim strip above the page (sidebar layout only).
-        addressPill = sidebar.detachAddressPill()
-        addressPill.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(addressPill)
-        NSLayoutConstraint.activate([
-            addressPill.leadingAnchor.constraint(equalTo: panes.leadingAnchor),
-            addressPill.trailingAnchor.constraint(equalTo: panes.trailingAnchor),
-            addressPill.topAnchor.constraint(equalTo: container.topAnchor, constant: (Tokens.Size.addressStrip - Tokens.Size.addressPill) / 2 - 1),
-            addressPill.heightAnchor.constraint(equalToConstant: Tokens.Size.addressPill),
-        ])
         contentVC.view = container
         let contentItem = NSSplitViewItem(viewController: contentVC)
         contentItem.minimumThickness = 400
@@ -285,9 +273,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// Inset the card on the left too when there's no sidebar beside it (tabs on top, or hidden).
     private func updateCardLeading() {
-        let alone = tabsOnTop || sidebarHidden
-        addressPill?.isHidden = alone
-        cardTopToContainer?.constant = alone ? CGFloat(app.appearance.cardInset) : Tokens.Size.addressStrip
         panes.superview.flatMap { container in
             container.constraints.first { $0.firstItem === panes && $0.firstAttribute == .leading }
         }?.constant = CGFloat(app.appearance.cardInset)
@@ -378,7 +363,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         s.pages = builtPages
         s.currentIndex = visible.firstIndex { $0.id == space.id } ?? 0
         let active = DownloadCenter.shared.active
-        s.activeDownloads = active.count
         s.downloadsShown = true  // always in the toolbar; a ring shows progress while downloading
         if !active.isEmpty {
             let total = active.reduce(Int64(0)) { $0 + max(0, $1.totalBytes) }
@@ -418,9 +402,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         background.set(themes: visible.map(\.resolvedTheme), current: s.currentIndex, keepingAnimation: true)
         topBar.appearance = sidebar.view.appearance
         sidebar.apply(s)
-        // The pill left the sidebar's view tree, so it doesn't inherit its light/dark text.
-        if addressPill.appearance?.name != sidebar.view.appearance?.name { addressPill.appearance = sidebar.view.appearance }
-        // The pill left the sidebar's view tree, so it doesn't inherit its light/dark text.
         if peek.isShown { peekSidebar.apply(s) }
         if tabsOnTop { topBar.apply(s) }
         showSelected()
@@ -1061,19 +1042,8 @@ extension BrowserWindowController: SidebarDelegate {
         sub.addItem(ClosureMenuItem(title: "Customize in Settings…") { SettingsWindow.shared.show(services: (NSApp.delegate as! AppDelegate).services) })
         colors.submenu = sub
         menu.addItem(colors)
-        let iconItem = NSMenuItem(title: "Icon", action: nil, keyEquivalent: "")
-        let iconMenu = NSMenu()
-        for emoji in Space.icons + Space.emoji.filter({ !Space.icons.contains($0) }) {
-            let item = ClosureMenuItem(title: emoji) { [weak self] in
-                guard let self else { return }
-                self.store.setIcon(emoji, for: self.windowSpace.id)
-            }
-            item.state = windowSpace.icon == emoji ? .on : .off
-            iconMenu.addItem(item)
-        }
-        iconItem.submenu = iconMenu
-        menu.addItem(iconItem)
         menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: "Clear Tabs") { [weak self] in self?.sidebarClearToday() })
         menu.addItem(ClosureMenuItem(title: "New Space") { [weak self] in self?.newSpace() })
         if visibleSpaces.count > 1 {
             menu.addItem(ClosureMenuItem(title: "Delete “\(windowSpace.name)”…") { [weak self] in self?.deleteSpace() })
@@ -1141,10 +1111,10 @@ extension BrowserWindowController: SidebarDelegate {
             menu.addItem(item)
         }
         menu.autoenablesItems = false
-        add("New Tab", "plus.square", "t") { [weak self] in self?.openPalette(.newTab) }
-        add("New Folder", "folder.badge.plus", "n", [.command, .option, .shift], enabled: newFolderAvailable && !isPrivateWindow) { [weak self] in self?.newFolder() }
+        add("New Tab", "plus", "t") { [weak self] in self?.openPalette(.newTab) }
+        add("New Folder", "folder", "n", [.command, .option, .shift], enabled: newFolderAvailable && !isPrivateWindow) { [weak self] in self?.newFolder() }
+        add("New Space", "circle", "n", [.command, .option], enabled: !isPrivateWindow) { [weak self] in self?.newSpace() }
         menu.addItem(.separator())
-        add("New Space", "square.stack.3d.up", "n", [.command, .option], enabled: !isPrivateWindow) { [weak self] in self?.newSpace() }
         add("New Private Window", "eye.slash", "n", [.command, .shift]) { (NSApp.delegate as? AppDelegate)?.newPrivateWindow() }
         menu.addItem(.separator())
         add("Import from Arc, Chrome or Safari…", "square.and.arrow.down") { (NSApp.delegate as? AppDelegate)?.importBrowserData() }
@@ -1314,7 +1284,6 @@ extension BrowserWindowController: SidebarDelegate {
     func sidebarToggleMedia(_ id: TabID) { runtime.tab(id)?.togglePlayback() }
     func sidebarPictureInPicture(_ id: TabID) { runtime.tab(id)?.togglePictureInPicture() }
     func sidebarSeekMedia(_ id: TabID, by seconds: Double) { runtime.tab(id)?.seekMedia(by: seconds) }
-    func sidebarOpenLibrary(from view: NSView) { openLibrary(from: view) }
 
     func sidebarSwipeProgress(from: Int, to: Int, fraction: Double) {
         if fraction < 0 { background.animate(to: to) } else { background.blend(from: from, to: to, fraction: fraction) }

@@ -6,8 +6,8 @@
 - Accessibility: Reduce Transparency, Tinted glass (26.1), Increase Contrast. Glass costs GPU, so keep it off scrolling surfaces and never animate it continuously.
 
 ## Tokens
-- Radii: window = system; content card concentric (~10–12pt fallback); tab row 8; control 6; palette/popover 16–20.
-- Spacing: 4pt base (2,4,6,8,12,16,20,24,32). Card inset 8pt top/right/bottom, 0 at the sidebar edge (6 if the sidebar floats). Sidebar: 10pt horizontal padding, 2pt tab gap, 16pt section gap.
+- Radii: window = system; content card concentric (~10–12pt fallback); tab row 10; control 6; palette/popover 16–20.
+- Spacing: 4pt base (2,4,6,8,12,16,20,24,32). Card inset 8pt top/right/bottom, 0 at the sidebar edge (6 if the sidebar floats). Sidebar: 12pt horizontal padding, 2pt tab gap, 16pt section gap.
 - Sidebar rows follow `sidebarRowSize`: S 24/16/11, M 28/20/13, L 32/24/15 (row height/icon/text size in pt).
 - Type: tab 13pt Regular (Medium when selected); section header 11pt Semibold, secondary color; URL 13pt; meta 11pt.
 - Materials: glass `.regular` on sidebar, toolbar items, URL/palette, find bar, HUDs. No glass on tab rows, the content card or lists. Selected tab = space accent at 12–16% (22% with Increase Contrast). Card = opaque, 0.5pt separator hairline, shadow y1 blur3 ~10%.
@@ -18,3 +18,10 @@
 - **AppKit:** NSWindow, NSSplitViewController, NSToolbar, WKWebView hosting, the **tab sidebar as a view-based NSOutlineView** (reuse, drag/drop, animated moves). SwiftUI List regresses at scale; The Browser Company moved Arc's Mac app to AppKit for performance.
 - **SwiftUI** (via NSHostingView): command palette/URL popover (glass morph), settings, new-tab page, onboarding, hover cards.
 - One `@Observable` tab store as the source of truth; the outline view applies diffs.
+
+## Calm look (2026-12, as built)
+- Pastel gradient per space behind everything (`SpaceTheme.frameStops`), including a pastel white and a pastel black. The page floats over it with a soft wide shadow; the selected tab is a white (dark: 14% white) card. This replaces the flat frame and the accent-tinted selection above.
+- Sidebar, top to bottom: space name, address pill, pinned tiles, folders, tab groups, "Today", player, space dots. No space rail. Group icons are line drawings (`LineIcons.swift`), never emoji. The open group has a line beside its tabs.
+- Space dots (`SpaceDots.swift`): the current dot stretches to the next one, following the swipe.
+- Player: big artwork while there is room, a small strip when the tabs need it.
+- Motion (`Motion.swift`): dragging a tab sends two rings through it from the pointer (0.75 s, 24 pre-drawn pictures); small one-shot pops, turns and fades elsewhere. Core Animation on transform and opacity only, no timers or endless loops, all off under Reduce Motion.

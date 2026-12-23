@@ -269,17 +269,12 @@ extension ThemeColor {
 }
 
 extension SpaceTheme {
-    /// The two stops exactly as the window frame draws them.
-    func displayStops(dark: Bool) -> (Color, Color) {
-        (Color(ThemeBackgroundView.frameColor(top, self, dark: dark)),
-         Color(ThemeBackgroundView.frameColor(bottom, self, dark: dark)))
-    }
+    /// The stops exactly as the window frame draws them.
+    func displayStops(dark: Bool) -> [Color] { frameStops(dark: dark).map { Color($0) } }
 
     /// True when text over the frame should be dark.
     func prefersDarkInk(dark: Bool) -> Bool {
-        let mid = ThemeBackgroundView.frameColor(top, self, dark: dark)
-            .mixed(with: ThemeBackgroundView.frameColor(bottom, self, dark: dark), 0.5)
-        return mid.luminance > 0.45
+        frameStops(dark: dark)[1].luminance > 0.45
     }
 }
 
@@ -291,10 +286,9 @@ struct SpaceGradientView: View {
 
     var body: some View {
         let dark = scheme == .dark
-        let (a, b) = theme.displayStops(dark: dark)
         ZStack {
             if tinted {
-                LinearGradient(colors: [a, b], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: theme.displayStops(dark: dark), startPoint: UnitPoint(x: 0.37, y: 0), endPoint: UnitPoint(x: 0.63, y: 1))
                 if theme.grain { GrainView(opacity: dark ? 0.10 : 0.07) }
             } else {
                 // Tint off: the same flat cream / warm charcoal frame as the window.

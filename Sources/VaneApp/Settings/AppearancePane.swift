@@ -135,7 +135,7 @@ struct BrowserPreview: View {
                     }
                     .padding(.horizontal, 7)
                     .frame(height: row)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(i == 1 ? ink.opacity(0.13) : .clear))
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(i == 1 ? Color.white.opacity(dark ? 0.14 : 0.92) : .clear))
                 }
                 Spacer(minLength: 0)
             }

@@ -19,7 +19,7 @@ Sources/
   Persistence/       SQLite wrapper, history + frecency + FTS5, bookmarks, encrypted-at-rest key handling
   Search/            fuzzy matcher (fzf V2 port), omnibox ranking
   Credentials/       Keychain password store, passkey authorization (entitlement-gated)
-  ChromeUI/          sidebar (tabs, swipe between spaces, now playing), top tab bar, palette (SwiftUI), library, reader, tokens
+  ChromeUI/          Motion (one-shot animations, tab ripple), LineIcons, SpaceDots, sidebar (tabs, swipe between spaces, now playing), top tab bar, palette (SwiftUI), library, reader, tokens
   WebEngine/Extensions/  Chrome Web Store install (CRX verify/unpack), WKWebExtension host, tab/window adapters
 Tests/<Module>Tests/ Swift Testing
 scripts/             bundle.sh (assemble + codesign .app), bench-memory.sh, update-filters.sh

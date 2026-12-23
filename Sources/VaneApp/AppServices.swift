@@ -34,6 +34,14 @@ final class AppServices {
             if a.fontSize == 13 { a.fontSize = 12.5 }
             if a != before, let moved = try? JSONEncoder().encode(a) { UserDefaults.standard.set(moved, forKey: "appearance") }
         }
+        // One-time move to the calm look (12 pt radius, 13.5 pt text); values the user picked stay.
+        if !UserDefaults.standard.bool(forKey: "calmLook") {
+            UserDefaults.standard.set(true, forKey: "calmLook")
+            let before = a
+            if a.cornerRadius == 8 { a.cornerRadius = 12 }
+            if a.fontSize == 12.5 { a.fontSize = 13.5 }
+            if a != before, let moved = try? JSONEncoder().encode(a) { UserDefaults.standard.set(moved, forKey: "appearance") }
+        }
         return a
     }() {
         didSet {

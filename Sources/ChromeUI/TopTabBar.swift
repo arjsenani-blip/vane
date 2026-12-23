@@ -20,6 +20,7 @@ public final class TopTabBar: NSView {
         super.init(frame: frame)
         back.target = self; back.action = #selector(goBack)
         forward.target = self; forward.action = #selector(goForward)
+        newTab.turn = .pi / 2; back.lean = -3; forward.lean = 3
         reload.target = self; reload.action = #selector(doReload)
         newTab.target = self; newTab.action = #selector(addTab)
         pill.onClick = { [weak self] in self?.delegate?.sidebarOpenPalette() }
@@ -76,7 +77,7 @@ public final class TopTabBar: NSView {
         forward.isEnabled = new.canGoForward
         reload.image = NSImage(systemSymbolName: new.isLoading ? "xmark" : "arrow.clockwise", accessibilityDescription: new.isLoading ? "Stop" : "Reload")
         reload.toolTip = new.isLoading ? "Stop" : "Reload (⌘R)"
-        pill.update(host: new.host, secure: new.isSecure, blocker: new.blockerOn, hue: new.accentHue, style: new.style)
+        pill.update(host: new.host, secure: new.isSecure, blocker: new.blockerOn, loading: new.isLoading, style: new.style)
         guard old.favorites != new.favorites || old.pinned != new.pinned || old.today != new.today
                 || old.selected != new.selected || old.accentHue != new.accentHue || strip.arrangedSubviews.isEmpty else { return }
         strip.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -100,7 +101,7 @@ public final class TopTabBar: NSView {
 
     @objc private func goBack() { delegate?.sidebarBack() }
     @objc private func goForward() { delegate?.sidebarForward() }
-    @objc private func doReload() { delegate?.sidebarReload() }
+    @objc private func doReload() { if !state.isLoading { Motion.spin(reload, by: -2 * .pi) }; delegate?.sidebarReload() }
     @objc private func addTab() { delegate?.sidebarNewTab() }
 }
 

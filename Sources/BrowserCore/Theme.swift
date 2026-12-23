@@ -64,11 +64,6 @@ public struct SpaceTheme: Codable, Sendable, Hashable {
                    bottom: ThemeColor(hue: hue + 0.06, saturation: 0.55, brightness: 0.86))
     }
 
-    /// The colour text and selection should key off (the gradient's middle at this intensity).
-    public func effectiveMiddle(over base: ThemeColor) -> ThemeColor {
-        base.mixed(with: top.mixed(with: bottom, 0.5), intensity)
-    }
-
     public static let presets: [(name: String, theme: SpaceTheme)] = [
         ("Lagoon", SpaceTheme(top: ThemeColor(r: 0.62, g: 0.88, b: 0.84), bottom: ThemeColor(r: 0.36, g: 0.70, b: 0.78))),
         ("Dusk", SpaceTheme(top: ThemeColor(r: 0.98, g: 0.74, b: 0.62), bottom: ThemeColor(r: 0.80, g: 0.52, b: 0.74))),
@@ -80,7 +75,37 @@ public struct SpaceTheme: Codable, Sendable, Hashable {
         ("Graphite", SpaceTheme(top: ThemeColor(r: 0.80, g: 0.81, b: 0.84), bottom: ThemeColor(r: 0.56, g: 0.58, b: 0.63), grain: true)),
         ("Midnight", SpaceTheme(top: ThemeColor(r: 0.20, g: 0.22, b: 0.34), bottom: ThemeColor(r: 0.08, g: 0.09, b: 0.16), intensity: 1)),
         ("Forest", SpaceTheme(top: ThemeColor(r: 0.18, g: 0.34, b: 0.28), bottom: ThemeColor(r: 0.07, g: 0.16, b: 0.13), intensity: 1)),
+        ("White", SpaceTheme(top: ThemeColor(r: 0.95, g: 0.71, b: 0.65), bottom: ThemeColor(r: 0.71, g: 0.74, b: 0.95), intensity: 0.5)),
+        ("Blush", SpaceTheme(top: ThemeColor(r: 0.96, g: 0.60, b: 0.53), bottom: ThemeColor(r: 0.66, g: 0.58, b: 0.93))),
+        ("Sky", SpaceTheme(top: ThemeColor(r: 0.49, g: 0.71, b: 0.94), bottom: ThemeColor(r: 0.71, g: 0.68, b: 0.95))),
+        ("Citrus", SpaceTheme(top: ThemeColor(r: 0.91, g: 0.76, b: 0.42), bottom: ThemeColor(r: 0.55, g: 0.78, b: 0.64))),
+        ("Black", SpaceTheme(top: ThemeColor(r: 0.27, g: 0.216, b: 0.235), bottom: ThemeColor(r: 0.125, g: 0.20, b: 0.227), intensity: 1)),
     ]
+
+    /// Dark in light mode too (Midnight, Forest, Black).
+    public var isDark: Bool { max(top.brightness, bottom.brightness) <= 0.45 }
+
+    /// The window frame's three stops: a pastel of the space's two hues with a
+    /// softer middle, or the same idea in near-black.
+    public func frameStops(dark: Bool) -> [ThemeColor] {
+        if dark || isDark {
+            return [ThemeColor(hue: top.hue, saturation: min(0.22, top.saturation * intensity), brightness: 0.265),
+                    ThemeColor(r: 0.157, g: 0.153, b: 0.180),
+                    ThemeColor(hue: bottom.hue, saturation: min(0.42, bottom.saturation * intensity * 1.5), brightness: 0.225)]
+        }
+        func pastel(_ c: ThemeColor) -> ThemeColor {
+            ThemeColor(hue: c.hue, saturation: min(0.2, c.saturation * intensity * 0.46), brightness: 0.99)
+        }
+        let a = pastel(top), b = pastel(bottom)
+        return [a, a.mixed(with: b, 0.5).mixed(with: ThemeColor(r: 1, g: 1, b: 1), 0.12), b]
+    }
+
+    /// The line beside an open tab group: the same two hues, strong enough to see.
+    public func lineStops(dark: Bool) -> [ThemeColor] {
+        [top, bottom].map {
+            ThemeColor(hue: $0.hue, saturation: min(dark || isDark ? 0.3 : 0.45, $0.saturation), brightness: dark || isDark ? 0.9 : 0.94)
+        }
+    }
 }
 
 /// App-wide appearance, edited in Settings → Appearance.
@@ -90,9 +115,9 @@ public struct AppearanceSettings: Codable, Sendable, Hashable {
     public var mode: Mode = .system
     public var density: Density = .comfortable
     /// Page card corner radius in points.
-    public var cornerRadius: Double = 8
+    public var cornerRadius: Double = 12
     /// Sidebar text size in points.
-    public var fontSize: Double = 12.5
+    public var fontSize: Double = 13.5
     /// Gap around the page card.
     public var cardInset: Double = 8
     /// Show the space's gradient behind the window (off = plain system sidebar).
@@ -103,6 +128,6 @@ public struct AppearanceSettings: Codable, Sendable, Hashable {
     public init() {}
 
     public var rowHeight: Double {
-        switch density { case .compact: 26; case .comfortable: 30; case .spacious: 36 }
+        switch density { case .compact: 28; case .comfortable: 34; case .spacious: 40 }
     }
 }

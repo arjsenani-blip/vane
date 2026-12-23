@@ -6,7 +6,7 @@ import BrowserCore
 public enum Tokens {
     public enum Radius {
         public static let contentCard: CGFloat = 12
-        public static let tabRow: CGFloat = 8
+        public static let tabRow: CGFloat = 10
         public static let control: CGFloat = 6
         public static let tile: CGFloat = 10
         public static let palette: CGFloat = 18
@@ -16,7 +16,7 @@ public enum Tokens {
 
     public enum Space {
         public static let cardInset: CGFloat = 14
-        public static let sidebarPadding: CGFloat = 10
+        public static let sidebarPadding: CGFloat = 12
         public static let tabGap: CGFloat = 2
         public static let sectionGap: CGFloat = 16
     }
@@ -25,26 +25,22 @@ public enum Tokens {
         public static let tabRow: CGFloat = 28
         public static let favicon: CGFloat = 16
         public static let favoriteTile: CGFloat = 36
-        public static let urlPill: CGFloat = 32
-        public static let sidebarDefault: CGFloat = 232
+        public static let urlPill: CGFloat = 34
+        public static let sidebarDefault: CGFloat = 236
         public static let sidebarMin: CGFloat = 200
-        /// The column of space icons down the sidebar's left edge.
-        public static let spaceRail: CGFloat = 44
-        /// The slim strip above the page that holds the centred address pill.
-        public static let addressStrip: CGFloat = 36
-        public static let addressPill: CGFloat = 26
-        public static let addressPillMaxWidth: CGFloat = 560
         public static let sidebarMax: CGFloat = 400
         public static let paletteWidth: CGFloat = 620
     }
 
-    /// Flat elevation: the page card sits on the frame with a hairline and the
-    /// faintest lift. Increase Contrast drops the shadow.
+    /// Soft, wide shadows: the page floats over the colour, the current tab a little.
+    /// Increase Contrast drops them.
     public enum Elevation {
         public struct Shadow: Sendable { public let opacity: Float; public let radius: CGFloat; public let y: CGFloat }
-        public static let card = Shadow(opacity: 0.07, radius: 6, y: -1)
-        /// A selected row or chip on the light frame.
-        public static let row = Shadow(opacity: 0.09, radius: 1.5, y: -0.5)
+        public static let card = Shadow(opacity: 0.16, radius: 14, y: -6)
+        /// The current tab or tile.
+        public static let row = Shadow(opacity: 0.13, radius: 4, y: -2)
+        /// Big album art.
+        public static let art = Shadow(opacity: 0.28, radius: 10, y: -7)
         @MainActor public static func apply(_ s: Shadow, to layer: CALayer?, visible: Bool = true) {
             let on = visible && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             layer?.shadowOpacity = on ? s.opacity : 0
@@ -60,22 +56,18 @@ public enum Tokens {
         /// went minty on cream and muddy on charcoal; colour lives in icons.
         public static func raised(onDark: Bool) -> NSColor {
             let hc = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            return onDark ? .white.withAlphaComponent(hc ? 0.18 : 0.10) : .white
+            return onDark ? .white.withAlphaComponent(hc ? 0.22 : 0.14) : .white.withAlphaComponent(hc ? 1 : 0.92)
         }
         /// Hover and resting tiles: a faint neutral wash.
         public static func quiet(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.07) : .black.withAlphaComponent(0.045) }
         /// Favorite tiles: a soft white card on the light frame, a faint lift on dark.
         public static func tile(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.06) : .white.withAlphaComponent(0.62) }
         /// The address pill.
-        public static func pill(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.08) : .white.withAlphaComponent(0.78) }
+        public static func pill(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.07) : .white.withAlphaComponent(0.5) }
         public static func hairline(onDark: Bool) -> NSColor { onDark ? .white.withAlphaComponent(0.10) : .black.withAlphaComponent(0.08) }
-        /// Light mode: how far the frame leans toward a pastel theme (1 = full colour).
-        /// Low keeps the flat cream frame; only a hint of the space's colour shows.
-        public static let lightThemeStrength: Double = 0.05
-        /// Neutral near-black (Material's #121212 family) for every space in dark mode; the space
-        /// theme isn't mixed in, since even a hint of the teal default read as a green cast.
+        /// Neutral near-black, for when the window tint is off (spaces use `SpaceTheme.frameStops`).
         public static let darkBackdrop = ThemeColor(r: 0.071, g: 0.071, b: 0.071)
-        /// Soft warm off-white the light frame is mixed toward (kept only slightly warm; more read as yellow).
+        /// Soft warm off-white, for when the window tint is off.
         public static let lightBackdrop = ThemeColor(r: 0.978, g: 0.971, b: 0.960)
         /// Film grain over the frame: off; the frame is flat paper.
         public static func grain(dark: Bool) -> Float { 0 }

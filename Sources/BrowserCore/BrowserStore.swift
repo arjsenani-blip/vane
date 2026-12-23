@@ -424,7 +424,7 @@ public final class BrowserStore {
 
     /// Tab groups by kind of site, not by host: name, emoji, and the domains that belong.
     /// shortcut: a fixed list of well-known domains; other sites stay ungrouped. Extend the list as needed.
-    public static let categories: [(name: String, icon: String, domains: [String])] = [
+    public nonisolated static let categories: [(name: String, icon: String, domains: [String])] = [
         ("Social", "👥", ["twitter.com", "x.com", "facebook.com", "instagram.com", "threads.net", "reddit.com", "linkedin.com",
                          "tiktok.com", "bsky.app", "mastodon.social", "pinterest.com", "tumblr.com", "snapchat.com"]),
         ("Messages", "💬", ["mail.google.com", "outlook.live.com", "outlook.office.com", "mail.yahoo.com", "proton.me", "icloud.com",
@@ -454,7 +454,7 @@ public final class BrowserStore {
     ]
 
     /// The group a page belongs to, or nil for sites not in `categories`.
-    public static func category(for url: URL?) -> (name: String, icon: String)? {
+    public nonisolated static func category(for url: URL?) -> (name: String, icon: String)? {
         guard let url, url.scheme == "http" || url.scheme == "https", var host = url.host()?.lowercased(), !host.isEmpty else { return nil }
         if host.hasPrefix("www.") { host.removeFirst(4) }
         let path = url.path().lowercased()
@@ -479,6 +479,11 @@ public final class BrowserStore {
     private func newCategoryFolder(in spaceID: UUID, _ c: (name: String, icon: String)) -> UUID {
         let id = newFolder(in: spaceID, name: c.name)
         updateFolder(id) { $0.icon = c.icon }
+        // Under the folders the user made, above the other groups.
+        let mine = (spaces.first { $0.id == spaceID }?.folders ?? []).filter { f in
+            f.parentID == nil && f.id != id && !Self.categories.contains { $0.icon == f.icon }
+        }
+        if let last = mine.map(\.position).max() { moveFolder(id, toParent: nil, at: last) }
         return id
     }
 

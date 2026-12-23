@@ -42,4 +42,16 @@ import Testing
         #expect(s.currentSpace.folders.count == 1)
         #expect(s.currentSpace.folders[0].tabs.contains(w))
     }
+
+    @Test func newGroupsGoUnderTheFoldersYouMade() {
+        let s = BrowserStore()
+        let sid = s.currentSpace.id
+        s.newFolder(in: sid, name: "Lisbon trip")
+        s.newFolder(in: sid, name: "Recipes")
+        for u in ["https://github.com/a", "https://stackoverflow.com/q/1", "https://www.youtube.com/watch?v=1", "https://vimeo.com/2"] { s.openTab(URL(string: u)) }
+        #expect(s.groupTodayByCategory(in: sid) == 4)
+        let names = s.currentSpace.folders.sorted { $0.position < $1.position }.map(\.name)
+        #expect(Set(names.prefix(2)) == ["Lisbon trip", "Recipes"])
+        #expect(Set(names.suffix(2)) == ["Code", "Video"])
+    }
 }
