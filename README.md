@@ -31,7 +31,7 @@ Tabs about the same thing gather into a folder. Links you open from a page line 
 <tr>
 <td width="50%" valign="top">
 <img alt="The Shelf at the bottom of the sidebar holding two pictures, a quote and a link" src="docs/marketing/shelf.png">
-<h3>The Shelf <sub>coming in the next release</sub></h3>
+<h3>The Shelf</h3>
 Drag pictures, quotes, links and files off a page and keep them at the bottom of the sidebar until you need them. When it is empty, it is gone.
 </td>
 <td width="50%" valign="top">
