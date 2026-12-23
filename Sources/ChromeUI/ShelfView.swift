@@ -147,12 +147,14 @@ final class ShelfView: NSView {
             enter(self, from: CATransform3DConcat(CATransform3DMakeScale(0.94, 0.94, 1), CATransform3DMakeTranslation(0, -24, 0)))
         } else if grew != 0 {
             glide(tray, "bounds.size.height", -grew)
-            for v in [title, count, scroll] as [NSView] { glide(v, "position.y", -grew) }
+            for v in [title, count] { glide(v, "position.y", -grew) }
+            for v in [scroll, scroll.contentView] as [NSView] { glide(v, "bounds.size.height", -grew) }   // so what leaves isn't cut off at once
         }
         for (id, cell) in cells {
             if let old = was[id] {
                 glide(cell, "position.x", old.minX - cell.frame.minX)
                 glide(cell, "position.y", old.minY - cell.frame.minY)
+                cell.glideSize(from: old.size)
             } else if window != nil {
                 Motion.fadeIn(cell, duration: 0.15)
                 if let landing {   // from under the pointer into its place
@@ -315,6 +317,7 @@ final class ShelfCell: NSView, NSDraggingSource {
         case .image:
             art.contentsGravity = .resizeAspectFill
             art.masksToBounds = true
+            art.anchorPoint = .zero   // grows from the same corner as the cell
             art.cornerRadius = Tokens.Radius.tile
             art.cornerCurve = .continuous
             art.actions = ["bounds": NSNull(), "position": NSNull()]
@@ -380,6 +383,14 @@ final class ShelfCell: NSView, NSDraggingSource {
             }.value
             self?.art.contents = small
         }
+    }
+
+    func glideSize(from old: CGSize) {
+        for l in [layer, art] {
+            Motion.glide(l, "bounds.size.width", from: old.width - frame.width)
+            Motion.glide(l, "bounds.size.height", from: old.height - frame.height)
+        }
+        if item.kind == .text { Motion.glide(label.layer, "position.y", from: old.height - frame.height) }   // stays at the top
     }
 
     override var wantsUpdateLayer: Bool { true }

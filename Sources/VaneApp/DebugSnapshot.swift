@@ -233,7 +233,8 @@ enum DebugSnapshot {
                         ("1first", { c.sidebarShelfDrop([drops[0]], fromPage: true) }), ("2quote", { c.sidebarShelfDrop([drops[2]], fromPage: true) }),
                         ("3picture", { c.sidebarShelfDrop([drops[3]], fromPage: true) }),
                         ("4remove", { if let x = services.shelf.items.first(where: { $0.kind == .text }) { c.sidebarShelfRemove(x.id) } }),
-                        ("5empty", { services.shelf.items.forEach { c.sidebarShelfRemove($0.id) } }),
+                        ("5picture", { if let x = services.shelf.items.first(where: { $0.kind == .image }) { c.sidebarShelfRemove(x.id) } }),
+                        ("6empty", { services.shelf.items.forEach { c.sidebarShelfRemove($0.id) } }),
                     ]
                     Task { @MainActor in
                         try? await Task.sleep(for: .seconds(1.5))
