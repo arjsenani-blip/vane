@@ -422,7 +422,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         var style = SidebarStyle()
         style.tinted = a.tintWindow
         style.onDark = a.tintWindow
-            ? background.middle(of: space.resolvedTheme).luminance < 0.36
+            ? background.middle(of: frameTheme(for: space)).luminance < 0.36
             : window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         style.fontSize = CGFloat(a.fontSize)
         style.rowHeight = CGFloat(a.rowHeight)
@@ -444,10 +444,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             }
             panes.accentHue = Tokens.accentHue
         }
-        background.set(themes: visible.map(\.resolvedTheme), current: s.currentIndex, keepingAnimation: true)
+        background.set(themes: visible.map(frameTheme), current: s.currentIndex, keepingAnimation: true)
         topBar.appearance = sidebar.view.appearance
         sidebar.apply(s)
-        if peek.isShown { peekSidebar.apply(s) }
+        if peek.isShown { peekSidebar.apply(s); peek.setTheme(frameTheme(for: space)) }
         if tabsOnTop { topBar.apply(s) }
         showSelected()
         if space.id != lastSpaceID {
@@ -501,6 +501,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     var debugSnapshotCovering: Bool { focusCard.isSnapshotCovering }
 
+    /// A space's frame: the colours of the page showing in it, else its own.
+    func frameTheme(for space: Space) -> SpaceTheme {
+        guard app.appearance.pageLight ?? true, let id = space.id == spaceID ? shownSelection : space.selected, readerFor != id,
+              var light = runtime.existingTab(id)?.pageLight else { return space.resolvedTheme }
+        light.grain = space.resolvedTheme.grain
+        if space.resolvedTheme.isDark {   // a space the user made dark stays dark
+            light.top = ThemeColor(hue: light.top.hue, saturation: light.top.saturation, brightness: 0.4)
+            light.bottom = ThemeColor(hue: light.bottom.hue, saturation: light.bottom.saturation, brightness: 0.4)
+        }
+        return light
+    }
+
     private func showSelected() {
         guard let id = shownSelection, store.tabs[id] != nil else {
             arrangePanes([], sizes: [], vertical: false, focus: 0)
@@ -530,6 +542,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if shownTab != id {
             shownTab = id
             if findBar != nil { closeFind() }
+        }
+        if app.appearance.tintWindow, app.appearance.pageLight ?? true {
+            runtime.existingTab(id)?.samplePageLight { [weak self] in self?.refresh() }
         }
         if visibleTabs != tabs {
             visibleTabs = tabs

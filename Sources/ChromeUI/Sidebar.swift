@@ -347,6 +347,8 @@ public final class SidebarViewController: NSViewController {
         let old = state
         state = new
         let style = new.style
+        // A dark page turns the text light: melt over instead of blinking.
+        if old.style.onDark != style.onDark, !old.pages.isEmpty { Motion.crossfade(view, duration: 0.35) }
         // Setting the appearance or an SF Symbol re-resolves the whole subtree / glyph, even
         // when nothing changed; refresh runs many times a second while pages load.
         let appearanceName: NSAppearance.Name? = style.tinted ? (style.onDark ? .darkAqua : .aqua) : nil

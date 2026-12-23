@@ -1,4 +1,5 @@
 import AppKit
+import BrowserCore
 import ChromeUI
 
 /// While the sidebar is hidden: a thin strip at the window's edge on the sidebar's side. Resting the pointer on it
@@ -103,11 +104,13 @@ final class SidebarPeek {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
+    func setTheme(_ theme: SpaceTheme) { background.set(themes: [theme], current: 0, keepingAnimation: true) }
+
     func show() {
         guard let host, !isShown else { return }
         isShown = true
         background.enabled = controller.app.appearance.tintWindow   // same frame as the window: cream/charcoal when off
-        background.set(themes: [controller.windowSpace.resolvedTheme], current: 0, keepingAnimation: false)
+        background.set(themes: [controller.frameTheme(for: controller.windowSpace)], current: 0, keepingAnimation: false)
         controller.refresh()
         controller.setTrafficLightsHidden(false)
         host.isHidden = false

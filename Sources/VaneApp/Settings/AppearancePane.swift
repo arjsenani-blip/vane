@@ -29,6 +29,15 @@ struct AppearancePane: View {
                                   help: "Off keeps the plain cream (or charcoal) frame.",
                                   isOn: $model.appearance.tintWindow)
                 Divider()
+                SettingsToggleRow(title: "Page light", help: "The frame takes on the colors of the page you're looking at.",
+                                  isOn: onByDefault(\.pageLight)).disabled(!model.appearance.tintWindow)
+                Divider()
+                SettingsToggleRow(title: "Unfold the current tab", help: "Shows a picture from the page and its sections in the sidebar.",
+                                  isOn: onByDefault(\.unfold))
+                Divider()
+                SettingsToggleRow(title: "Live favorites", help: "Favorites show unread counts and what's playing, from tabs that are already open.",
+                                  isOn: onByDefault(\.liveFavorites))
+                Divider()
                 SettingsRow(title: "Loading bar color", help: "The bar across the top of a loading page, the same in every space.") {
                     HStack(spacing: 8) {
                         if model.appearance.loadingBarColor != nil {
@@ -66,6 +75,11 @@ struct AppearancePane: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Settings added later are nil until touched, and nil means on.
+    private func onByDefault(_ key: WritableKeyPath<AppearanceSettings, Bool?>) -> Binding<Bool> {
+        Binding(get: { model.appearance[keyPath: key] ?? true }, set: { model.appearance[keyPath: key] = $0 })
     }
 
     private var loadingBarColor: Binding<Color> {

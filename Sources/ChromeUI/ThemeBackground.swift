@@ -78,8 +78,15 @@ public final class ThemeBackgroundView: NSView {
     /// The window's themes, one per space, and which one is showing.
     public func set(themes: [SpaceTheme], current: Int, keepingAnimation: Bool = false) {
         let changed = themes != self.themes
+        let count = self.themes.count
         self.themes = themes
         let index = min(max(0, current), max(0, themes.count - 1))
+        if keepingAnimation, changed, enabled, index == shown, count == themes.count, base.colors != nil {
+            // Under the fingers mid-swipe: the next `blend` picks the new colours up.
+            if incoming.opacity > 0, incoming.opacity < 1 { return }
+            recolor(incoming.opacity == 1 ? incoming : base, to: themes[index])
+            return
+        }
         // A refresh while the cross-fade runs (or right after a swipe) must not snap it.
         if keepingAnimation, !changed, index == shown { return }
         if keepingAnimation, !changed, incoming.animation(forKey: "fade") != nil { shown = index; return }
@@ -124,8 +131,25 @@ public final class ThemeBackgroundView: NSView {
         // When the fade lands, make the new theme the base again.
         DispatchQueue.main.asyncAfter(deadline: .now() + fade.duration + 0.02) { [weak self] in
             guard let self, self.shown == index, self.incoming.animation(forKey: "fade") == nil else { return }
+            let mid = self.incoming.animation(forKey: "light") == nil ? nil : self.incoming.presentation()?.colors
             self.refresh()
+            if let mid { self.recolor(self.base, to: self.themes[index], from: mid) }
         }
+    }
+
+    /// The page's colours melt in: one animation the window server runs by itself.
+    private func recolor(_ layer: CAGradientLayer, to theme: SpaceTheme, from: [Any]? = nil) {
+        let old = from ?? layer.presentation()?.colors ?? layer.colors
+        let new = colors(for: theme)
+        layer.colors = new
+        grain.opacity = grainOpacity(theme)
+        applyGlass(for: theme)
+        let melt = CABasicAnimation(keyPath: "colors")
+        melt.fromValue = old
+        melt.toValue = new
+        melt.duration = Tokens.Motion.duration(0.5)
+        melt.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(melt, forKey: "light")
     }
 
     private func refresh() {
