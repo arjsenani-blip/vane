@@ -18,6 +18,14 @@ enum Motion {
         return s
     }
 
+    /// Slides from an offset to rest. Additive: glides that overlap blend instead of restarting.
+    static func glide(_ layer: CALayer?, _ keyPath: String, from offset: CGFloat) {
+        guard on, let layer, offset != 0 else { return }
+        let s = spring(keyPath, from: offset, to: 0, response: 0.38, damping: 0.8)
+        s.isAdditive = true
+        layer.add(s, forKey: nil)
+    }
+
     /// AppKit keeps a view layer's anchor at its corner, so scale and turn about the middle by hand.
     static func aboutCentre(_ size: CGSize, _ t: CATransform3D) -> CATransform3D {
         let back = CATransform3DTranslate(CATransform3DIdentity, -size.width / 2, -size.height / 2, 0)

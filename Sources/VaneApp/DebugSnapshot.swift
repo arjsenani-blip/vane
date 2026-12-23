@@ -1,6 +1,7 @@
 import AppKit
 import WebKit
 import BrowserCore
+import ChromeUI
 import WebEngine
 
 /// Development aid: `Vane --snapshot out.png [--open URL] [--palette query]`
@@ -214,6 +215,42 @@ enum DebugSnapshot {
                     services.store.move(all[all.count - 3], to: .pinned)
                 }
                 c.refresh()
+            }
+            // `--demo-shelf N`: puts N (0–5) things on the shelf through the same path a drop takes.
+            if let i = args.firstIndex(of: "--demo-shelf"), i + 1 < args.count, let c = services.frontController {
+                let art = NSImage(size: NSSize(width: 600, height: 420), flipped: false) { r in
+                    NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])?.draw(in: r, angle: 60); return true
+                }
+                let drops: [ShelfDrop] = [
+                    .link(URL(string: "https://en.wikipedia.org/wiki/Tide_pool")!, title: "Tide pool - Wikipedia"), .file(URL(filePath: "/System/Library/CoreServices/SystemVersion.plist"), isImage: false),
+                    .text("The pool empties twice a day, and everything in it has learned to wait."), .picture(art.tiffRepresentation!), .picture(art.tiffRepresentation!),
+                ]
+                c.sidebarShelfDrop(Array(drops.prefix(Int(args[i + 1]) ?? 0)), fromPage: true)
+                // `--shelf-film DIR`: drop, drop, remove, empty; frames of each move as actually drawn mid-animation.
+                if let f = args.firstIndex(of: "--shelf-film"), f + 1 < args.count, let root = c.window?.contentView {
+                    let dir = URL(filePath: args[f + 1])
+                    let steps: [(String, () -> Void)] = [
+                        ("1first", { c.sidebarShelfDrop([drops[0]], fromPage: true) }), ("2quote", { c.sidebarShelfDrop([drops[2]], fromPage: true) }),
+                        ("3picture", { c.sidebarShelfDrop([drops[3]], fromPage: true) }),
+                        ("4remove", { if let x = services.shelf.items.first(where: { $0.kind == .text }) { c.sidebarShelfRemove(x.id) } }),
+                        ("5empty", { services.shelf.items.forEach { c.sidebarShelfRemove($0.id) } }),
+                    ]
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        for (name, step) in steps {
+                            step()
+                            let began = CACurrentMediaTime()
+                            for n in 0..<8 {
+                                try? await Task.sleep(for: .milliseconds(n == 7 ? 500 : 35))
+                                guard let layer = root.layer?.presentation(),
+                                      let ctx = CGContext(data: nil, width: 420, height: 816, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+                                let ms = Int((CACurrentMediaTime() - began) * 1000)
+                                layer.render(in: ctx)
+                                if let cg = ctx.makeImage() { try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: dir.appending(path: "\(name)-\(n)-\(ms)ms.png")) }
+                            }
+                        }
+                    }
+                }
             }
             if args.contains("--then-select-first") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {

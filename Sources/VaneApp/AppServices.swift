@@ -51,6 +51,11 @@ final class AppServices {
         }
     }
     let dnsProxy = EncryptedDNSProxy(resolver: EncryptedDNSProxy.Resolver(rawValue: UserDefaults.standard.string(forKey: "dohResolver") ?? "") ?? .quad9)
+    private(set) lazy var shelf: ShelfStore = {
+        let s = ShelfStore()
+        s.onChange = { [weak self] in self?.forEachController { $0.refresh() } }
+        return s
+    }()
     private var controllers: [BrowserWindowController] = []
     private var saveTimer: Timer?
     private let log = Logger(subsystem: "app.vane", category: "app")
@@ -161,9 +166,14 @@ final class AppServices {
         controllers.append(c)
         // Dev harness runs beside someone using the Mac: keep the window off every screen.
         if AppPaths.isDev, ProcessInfo.processInfo.environment["VANE_OFFSCREEN"] == "1", let w = c.window {
+            // Showing a titled window pulls it back onto a screen, so it's also invisible, and moved again after.
+            w.alphaValue = 0
+            w.ignoresMouseEvents = true
+            w.orderBack(nil)
             w.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+        } else {
+            c.showWindow(nil)
         }
-        c.showWindow(nil)
         if c.windowSpace.allTabs.isEmpty { c.openPalette(.newTab) }
     }
 

@@ -416,6 +416,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             s.downloadsProgress = known && total > 0 ? done / Double(total) : (active.count == 1 ? max(0, active[0].fractionCompleted) : 0)
         }
         s.nowPlaying = nowPlaying()
+        s.shelf = isPrivateWindow ? nil : app.shelf.items
 
         // Text reads dark or light depending on the gradient behind it.
         let a = app.appearance

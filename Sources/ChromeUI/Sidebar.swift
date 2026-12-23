@@ -63,6 +63,8 @@ public struct SidebarState: Equatable {
     public var downloadsShown = false
     /// nil = nothing in flight; 0 = in flight, size unknown; else the overall fraction.
     public var downloadsProgress: Double?
+    /// What's on the shelf, newest first; nil where there's no shelf (private windows).
+    public var shelf: [ShelfItem]?
     public var style = SidebarStyle()
     public init() {}
 
@@ -189,6 +191,12 @@ public protocol SidebarDelegate: AnyObject {
     func sidebarToggleReader()
     /// The last picture of a tab that isn't on screen, for the hover preview; nil for none.
     func sidebarPreviewImage(for id: TabID) -> NSImage?
+    /// Something was dropped on the sidebar; `fromPage` when it was dragged from inside Vane.
+    func sidebarShelfDrop(_ drops: [ShelfDrop], fromPage: Bool)
+    func sidebarShelfOpen(_ item: ShelfItem)
+    func sidebarShelfRemove(_ id: UUID)
+    /// nil: the tray itself.
+    func sidebarShelfMenu(for item: ShelfItem?) -> NSMenu?
 }
 
 /// The vertical sidebar: space name, navigation and address on top, a strip of
@@ -227,6 +235,7 @@ public final class SidebarViewController: NSViewController {
     private var pagerToFooter: NSLayoutConstraint!, pagerToPlayer: NSLayoutConstraint!
     private let spaceName = NSTextField(labelWithString: "")
     private let spaceDots = SpaceDots()
+    private let shelf = ShelfView()
 
     // Paging
     private var displayedIndex = 0
@@ -294,8 +303,16 @@ public final class SidebarViewController: NSViewController {
         nowPlayingView.onOpen = { [weak self] in if let id = self?.state.nowPlaying?.tab { self?.delegate?.sidebarSelect(id) } }
         nowPlayingView.onArtworkLoaded = { [weak self] in self?.schedulePlayerFit() }
         nowPlayingView.isHidden = true
+        shelf.owner = self
+        shelf.onHeightChange = { [weak self] grew in
+            guard let self else { return }
+            // The player rides on top of the shelf.
+            Motion.glide(self.nowPlayingView.layer, "position.y", from: -grew)
+            self.schedulePlayerFit()
+        }
+        host.shelf = shelf
 
-        for v in [nameHost, nav, urlPill, pager, nowPlayingView, sidebarButton, dotsHost, newTab] as [NSView] {
+        for v in [nameHost, nav, urlPill, pager, shelf, nowPlayingView, sidebarButton, dotsHost, newTab] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             host.addSubview(v)
         }
@@ -306,7 +323,7 @@ public final class SidebarViewController: NSViewController {
         let dotsCentre = dotsHost.centerXAnchor.constraint(equalTo: host.centerXAnchor)
         dotsCentre.priority = .defaultHigh   // many spaces in a narrow sidebar: stay between the buttons
         // With nothing playing the tabs get the player's room too.
-        pagerToFooter = pager.bottomAnchor.constraint(equalTo: dotsHost.topAnchor, constant: -6)
+        pagerToFooter = pager.bottomAnchor.constraint(equalTo: shelf.topAnchor, constant: -6)
         pagerToPlayer = pager.bottomAnchor.constraint(equalTo: nowPlayingView.topAnchor, constant: -6)
         nameLeading = nameHost.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 82)
         NSLayoutConstraint.activate([
@@ -326,7 +343,11 @@ public final class SidebarViewController: NSViewController {
             pagerToFooter,
             nowPlayingView.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: pad),
             nowPlayingView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
-            nowPlayingView.bottomAnchor.constraint(equalTo: dotsHost.topAnchor, constant: -8),
+            nowPlayingView.bottomAnchor.constraint(equalTo: shelf.topAnchor, constant: -8),
+            shelf.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: pad),
+            shelf.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -pad),
+            // Right on the footer while it's empty, so nothing above moves.
+            shelf.bottomAnchor.constraint(equalTo: dotsHost.topAnchor),
             sidebarButton.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: pad),
             sidebarButton.centerYAnchor.constraint(equalTo: dotsHost.centerYAnchor),
             dotsCentre,
@@ -369,6 +390,8 @@ public final class SidebarViewController: NSViewController {
                 to?.isActive = true
             }
         }
+        shelf.apply(new.shelf ?? [], style: style)
+        (view as? SwipeHostView)?.takesDrops = new.shelf != nil
         downloadsButton.update(progress: new.downloadsProgress, neon: Tokens.downloadIndicator)
         if downloadsButton.isHidden == new.downloadsShown {
             NSAnimationContext.runAnimationGroup { ctx in
@@ -1868,6 +1891,19 @@ final class FavoriteTile: NSView {
 
 /// Claims horizontal two-finger swipes that begin over the sidebar.
 final class SwipeHostView: NSView {
+    // Anything dragged over the sidebar can go on the shelf.
+    weak var shelf: ShelfView?
+    var takesDrops = false {
+        didSet {
+            guard takesDrops != oldValue else { return }
+            if takesDrops { registerForDraggedTypes(ShelfDrop.types) } else { unregisterDraggedTypes() }
+        }
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { shelf?.dragEntered(sender) ?? [] }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { shelf?.dragEntered(sender) ?? [] }
+    override func draggingExited(_ sender: NSDraggingInfo?) { shelf?.dragLeft() }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { shelf?.drop(sender) ?? false }
+
     var onSwipeBegan: ((NSEvent) -> Bool)?
     override func scrollWheel(with event: NSEvent) {
         if SwipeHostView.claims(event), onSwipeBegan?(event) == true { return }
