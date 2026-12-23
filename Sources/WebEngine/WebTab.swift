@@ -88,41 +88,6 @@ public final class WebTab: NSObject {
         }
     }
 
-    /// The page's own colours for the window frame; nil = none (or not looked at yet).
-    public private(set) var pageLight: SpaceTheme?
-    private var lightKey: String?
-    private var lightTask: Task<Void, Never>?
-
-    /// Looks at the page once per address, as a 32-point picture, a moment after it settles.
-    /// `done` runs only when the colours changed.
-    public func samplePageLight(done: @escaping @MainActor () -> Void) {
-        guard !isLoading, webView != nil, let url else { return }
-        let key = "\(url.host() ?? "")\(url.path())?\(url.query() ?? "")"
-        guard key != lightKey else { return }
-        lightKey = key
-        lightTask?.cancel()   // a map being dragged changes its address constantly: wait for it to stop
-        lightTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled, let self else { return }
-            guard let view = self.webView, view.window != nil, !view.bounds.isEmpty else { self.lightKey = nil; return }
-            let config = WKSnapshotConfiguration()
-            config.afterScreenUpdates = false
-            config.snapshotWidth = 32
-            guard let image = try? await view.takeSnapshot(configuration: config), !Task.isCancelled else { self.lightKey = nil; return }
-            let w = 32, h = 24
-            var px = [UInt8](repeating: 0, count: w * h * 4)
-            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-                  let space = CGColorSpace(name: CGColorSpace.sRGB),
-                  let c = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-            c.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-            let light = PageLight.theme(rgba: px, width: w, height: h)
-            guard light != self.pageLight else { return }
-            self.pageLight = light
-            done()
-        }
-    }
-
     private var observations: [NSKeyValueObservation] = []
     private var dialogTimes: [Date] = []
     private var dialogsSuppressed = false

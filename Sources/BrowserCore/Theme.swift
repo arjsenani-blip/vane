@@ -125,12 +125,6 @@ public struct AppearanceSettings: Codable, Sendable, Hashable {
     /// The page loading bar, the same in every space; nil = the purple accent.
     /// Optional so settings saved before it existed still decode.
     public var loadingBarColor: ThemeColor?
-    /// The frame takes the shown page's colours. nil = on (same for the two below).
-    public var pageLight: Bool?
-    /// The current tab opens up with a picture and the page's sections.
-    public var unfold: Bool?
-    /// Favorites show unread counts and what's playing.
-    public var liveFavorites: Bool?
     public init() {}
 
     public var rowHeight: Double {
