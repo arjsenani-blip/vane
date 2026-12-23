@@ -4,7 +4,6 @@ import BrowserCore
 /// The window frame's colour: the current space's gradient behind the sidebar
 /// and around the page card, with a fine grain. Two gradient layers cross-fade
 /// so a swipe between spaces blends their colours in step with the fingers.
-/// With `glass` the colours are a see-through tint over the blurred desktop.
 @MainActor
 public final class ThemeBackgroundView: NSView {
     private let base = CAGradientLayer()
@@ -13,54 +12,25 @@ public final class ThemeBackgroundView: NSView {
     private var themes: [SpaceTheme] = []
     private var shown = 0
     public var enabled = true { didSet { refresh() } }
-    /// See-through frame. Reduce Transparency and Increase Contrast turn it solid.
-    public var glass = false { didSet { refresh() } }
-    private let blur = NSVisualEffectView()
-    private let tint = NSView()
 
     public override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        blur.material = .hudWindow
-        blur.blendingMode = .behindWindow
-        blur.state = .active
-        tint.wantsLayer = true
-        for v in [blur, tint] {
-            v.frame = bounds
-            v.autoresizingMask = [.width, .height]
-            addSubview(v)
-        }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(accessibilityChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         for g in [base, incoming] {
             g.startPoint = CGPoint(x: 0.37, y: 1)   // top, leaning right on the way down (layer y is up)
             g.endPoint = CGPoint(x: 0.63, y: 0)
             g.actions = ["colors": NSNull(), "opacity": NSNull(), "bounds": NSNull(), "position": NSNull()]
-            tint.layer?.addSublayer(g)
+            layer?.addSublayer(g)
         }
         incoming.opacity = 0
         grain.actions = ["opacity": NSNull(), "bounds": NSNull(), "position": NSNull()]
         grain.backgroundColor = NSColor(patternImage: ThemeBackgroundView.noise).cgColor
         grain.compositingFilter = "overlayBlendMode"
-        tint.layer?.addSublayer(grain)
+        layer?.addSublayer(grain)
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    @objc private func accessibilityChanged() { refresh() }
-
-    private func applyGlass(for theme: SpaceTheme) { applyGlass(dark: middle(of: theme).luminance < 0.36) }
-
-    /// The material follows the theme, not the system: Midnight stays dark glass in light mode.
-    private func applyGlass(dark: Bool) {
-        let ws = NSWorkspace.shared
-        let on = glass && !ws.accessibilityDisplayShouldReduceTransparency && !ws.accessibilityDisplayShouldIncreaseContrast
-        blur.isHidden = !on
-        let name: NSAppearance.Name = dark ? .darkAqua : .aqua
-        if blur.appearance?.name != name { blur.appearance = NSAppearance(named: name) }   // called per swipe frame
-        tint.alphaValue = on ? Tokens.Surface.glassTint : 1
-    }
 
     public override func layout() {
         super.layout()
@@ -97,7 +67,6 @@ public final class ThemeBackgroundView: NSView {
         incoming.colors = colors(for: themes[to])
         incoming.opacity = Float(from == to ? 0 : fraction)
         grain.opacity = grainOpacity(themes[fraction > 0.5 ? to : from])
-        applyGlass(for: themes[fraction > 0.5 ? to : from])
         CATransaction.commit()
         if fraction >= 1 || from == to { shown = fraction >= 1 ? to : from }
     }
@@ -120,7 +89,6 @@ public final class ThemeBackgroundView: NSView {
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         incoming.add(fade, forKey: "fade")
         grain.opacity = grainOpacity(themes[index])
-        applyGlass(for: themes[index])
         // When the fade lands, make the new theme the base again.
         DispatchQueue.main.asyncAfter(deadline: .now() + fade.duration + 0.02) { [weak self] in
             guard let self, self.shown == index, self.incoming.animation(forKey: "fade") == nil else { return }
@@ -134,7 +102,6 @@ public final class ThemeBackgroundView: NSView {
         defer { CATransaction.commit() }
         guard enabled, themes.indices.contains(shown) else {
             // Gradient off: the flat cream (or warm charcoal) frame, not the system grey.
-            applyGlass(dark: isDark)
             let c = isDark ? Tokens.Surface.darkBackdrop : Tokens.Surface.lightBackdrop
             let plain = NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1).cgColor
             base.colors = [plain, plain, plain]
@@ -142,7 +109,6 @@ public final class ThemeBackgroundView: NSView {
             grain.opacity = 0
             return
         }
-        applyGlass(for: themes[shown])
         base.colors = colors(for: themes[shown])
         incoming.opacity = 0
         grain.opacity = grainOpacity(themes[shown])

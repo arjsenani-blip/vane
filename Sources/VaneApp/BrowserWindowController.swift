@@ -205,7 +205,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let root = NSViewController()
         root.view = NSView()
         background.translatesAutoresizingMaskIntoConstraints = false
-        background.glass = true
         root.view.addSubview(background)
         NSLayoutConstraint.activate([
             background.leadingAnchor.constraint(equalTo: root.view.leadingAnchor),
@@ -973,7 +972,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         view.layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.layer?.masksToBounds = on
         window.backgroundColor = on ? .black : .windowBackgroundColor
-        background.glass = !on   // nothing but black behind a full-screen window
     }
 
     func windowWillClose(_ notification: Notification) {
